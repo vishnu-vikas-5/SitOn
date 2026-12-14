@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">StillOn</string>
+    <string name="notification_listener_label">StillOn Plan Change Listener</string>
+</resources>

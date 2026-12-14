@@ -1,0 +1,56 @@
+package com.stillon.app.data.local
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class StillOnSettings(
+  val onboardingCompleted: Boolean = false,
+  val filterChatsStrictly: Boolean = true,
+  val modelPath: String? = null,
+  val preferGpu: Boolean = false,
+)
+
+class SettingsStore(context: Context) {
+  private val prefs =
+    context.applicationContext.getSharedPreferences("stillon_settings", Context.MODE_PRIVATE)
+
+  private val _settings = MutableStateFlow(readSettings())
+  val settings: StateFlow<StillOnSettings> = _settings.asStateFlow()
+
+  private fun readSettings(): StillOnSettings =
+    StillOnSettings(
+      onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false),
+      filterChatsStrictly = prefs.getBoolean(KEY_FILTER_CHATS_STRICTLY, true),
+      modelPath = prefs.getString(KEY_MODEL_PATH, null),
+      preferGpu = prefs.getBoolean(KEY_PREFER_GPU, false),
+    )
+
+  fun setOnboardingCompleted(completed: Boolean) {
+    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, completed).apply()
+    _settings.value = readSettings()
+  }
+
+  fun setFilterChatsStrictly(strict: Boolean) {
+    prefs.edit().putBoolean(KEY_FILTER_CHATS_STRICTLY, strict).apply()
+    _settings.value = readSettings()
+  }
+
+  fun setModelPath(path: String?) {
+    prefs.edit().putString(KEY_MODEL_PATH, path).apply()
+    _settings.value = readSettings()
+  }
+
+  fun setPreferGpu(preferGpu: Boolean) {
+    prefs.edit().putBoolean(KEY_PREFER_GPU, preferGpu).apply()
+    _settings.value = readSettings()
+  }
+
+  companion object {
+    private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
+    private const val KEY_FILTER_CHATS_STRICTLY = "filter_chats_strictly"
+    private const val KEY_MODEL_PATH = "model_path"
+    private const val KEY_PREFER_GPU = "prefer_gpu"
+  }
+}
