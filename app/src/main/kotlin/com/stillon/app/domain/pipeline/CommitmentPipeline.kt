@@ -47,20 +47,22 @@ class CommitmentPipeline(
 
     val existingInChat = repository.getCommitmentsForChat(chatKey)
     val activeInChat = existingInChat.filter { it.status != CommitmentStatus.CANCELLED }
-    val existingTitles = activeInChat.map { it.title }.distinct()
+    val cancelledInChat = existingInChat.filter { it.status == CommitmentStatus.CANCELLED }
+    val existingTitles = existingInChat.map { it.title }.distinct()
 
     val extraction = extractor.extract(message, existingTitles)
     if (!extraction.isPlanRelated || extraction.action == ExtractionAction.NONE) {
       return PipelineOutcome.Ignored(extraction.reason.ifBlank { "Not plan-related" })
     }
 
-    return reconcile(message, chatKey, activeInChat, extraction)
+    return reconcile(message, chatKey, activeInChat, cancelledInChat, extraction)
   }
 
   private suspend fun reconcile(
     message: IncomingMessage,
     chatKey: String,
     activeInChat: List<CommitmentEntity>,
+    cancelledInChat: List<CommitmentEntity>,
     extraction: ExtractionResult,
   ): PipelineOutcome {
     val now = clockMs()
@@ -68,9 +70,10 @@ class CommitmentPipeline(
 
     return when (extraction.action) {
       ExtractionAction.NEW -> handleNewAction(message, chatKey, candidates, extraction, now)
-      ExtractionAction.CHANGED -> handleChangedAction(message, chatKey, activeInChat, candidates, extraction, now)
+      ExtractionAction.CHANGED ->
+        handleChangedAction(message, chatKey, activeInChat, cancelledInChat, candidates, extraction, now)
       ExtractionAction.CANCELLED ->
-        handleCancelledAction(message, chatKey, activeInChat, candidates, extraction, now)
+        handleCancelledAction(message, chatKey, activeInChat, cancelledInChat, candidates, extraction, now)
       ExtractionAction.NONE -> PipelineOutcome.Ignored("No action")
     }
   }
@@ -167,11 +170,19 @@ class CommitmentPipeline(
     message: IncomingMessage,
     chatKey: String,
     activeInChat: List<CommitmentEntity>,
+    cancelledInChat: List<CommitmentEntity>,
     candidates: List<ScoredCandidate>,
     extraction: ExtractionResult,
     now: Long,
   ): PipelineOutcome {
-    val resolution = pickSingleMatch(extraction.title, activeInChat, candidates)
+    var resolution = pickSingleMatch(extraction.title, activeInChat, candidates)
+    if (resolution is MatchResult.NoMatch && cancelledInChat.isNotEmpty()) {
+      val cancelledMatch =
+        rankCandidates(extraction.title, cancelledInChat).firstOrNull { it.score >= 0.70f }
+      if (cancelledMatch != null) {
+        resolution = MatchResult.Matched(cancelledMatch.commitment)
+      }
+    }
     if (resolution !is MatchResult.Matched) {
       val reason =
         when (resolution) {
@@ -198,7 +209,8 @@ class CommitmentPipeline(
 
     val target = resolution.commitment
     val hasConcreteUpdate =
-      (extraction.dateIso != null && extraction.dateIso != target.dateIso) ||
+      target.status == CommitmentStatus.CANCELLED ||
+        (extraction.dateIso != null && extraction.dateIso != target.dateIso) ||
         (extraction.time24 != null && extraction.time24 != target.time24) ||
         (extraction.venue != null && !extraction.venue.equals(target.venue, ignoreCase = true))
 
@@ -230,11 +242,19 @@ class CommitmentPipeline(
     message: IncomingMessage,
     chatKey: String,
     activeInChat: List<CommitmentEntity>,
+    cancelledInChat: List<CommitmentEntity>,
     candidates: List<ScoredCandidate>,
     extraction: ExtractionResult,
     now: Long,
   ): PipelineOutcome {
     val resolution = pickSingleMatch(extraction.title, activeInChat, candidates)
+    if (resolution is MatchResult.NoMatch && cancelledInChat.isNotEmpty()) {
+      val alreadyCancelled =
+        rankCandidates(extraction.title, cancelledInChat).firstOrNull { it.score >= 0.70f }
+      if (alreadyCancelled != null) {
+        return PipelineOutcome.Ignored("Already cancelled: ${alreadyCancelled.commitment.title}")
+      }
+    }
     if (resolution !is MatchResult.Matched) {
       val suggestedCandidate =
         (resolution as? MatchResult.Ambiguous)?.topCandidates?.firstOrNull()
@@ -477,14 +497,19 @@ class CommitmentPipeline(
     }
 
     if (changesToInsert.isEmpty()) {
-      val oldSchedule = formatSchedule(target.dateIso, target.time24, target.venue)
+      val oldSchedule =
+        if (target.status == CommitmentStatus.CANCELLED) {
+          "Cancelled"
+        } else {
+          formatSchedule(target.dateIso, target.time24, target.venue)
+        }
       val newSchedule = formatSchedule(newDate, newTime, newVenue)
       diffLabels += "$oldSchedule → $newSchedule"
       changesToInsert +=
         CommitmentChangeEntity(
           commitmentId = target.id,
           action = ExtractionAction.CHANGED.name,
-          fieldChanged = "SCHEDULE",
+          fieldChanged = if (target.status == CommitmentStatus.CANCELLED) "STATUS" else "SCHEDULE",
           oldValue = oldSchedule,
           newValue = newSchedule,
           sourceMessage = message.text,

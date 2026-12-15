@@ -64,6 +64,8 @@ import com.stillon.app.notifications.NotificationAccessHelper
 import com.stillon.app.ui.StillOnViewModel
 import com.stillon.app.ui.theme.AccentMint
 import com.stillon.app.ui.theme.AccentMintContainer
+import com.stillon.app.ui.theme.CancelledRed
+import com.stillon.app.ui.theme.CancelledRedContainer
 import com.stillon.app.ui.theme.ChangedAmber
 import com.stillon.app.ui.theme.ChangedAmberContainer
 import com.stillon.app.ui.theme.OutlineDark
@@ -85,6 +87,7 @@ fun OnboardingScreen(
   val settings by viewModel.settings.collectAsStateWithLifecycle()
   val modelStatus by viewModel.modelStatus.collectAsStateWithLifecycle()
   val modelBusy by viewModel.modelImportBusy.collectAsStateWithLifecycle()
+  val modelError by viewModel.modelError.collectAsStateWithLifecycle()
 
   var chatInput by remember { mutableStateOf("") }
 
@@ -371,6 +374,33 @@ fun OnboardingScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+
+          if (!modelError.isNullOrBlank()) {
+            Surface(
+              color = CancelledRedContainer,
+              border = BorderStroke(1.dp, CancelledRed.copy(alpha = 0.5f)),
+              shape = RoundedCornerShape(8.dp),
+            ) {
+              Text(
+                text = modelError.orEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = CancelledRed,
+              )
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text("Enable LiteRT-LM (experimental)", style = MaterialTheme.typography.bodyMedium)
+            Switch(
+              checked = settings.useLlmExtractor,
+              onCheckedChange = { viewModel.setUseLlmExtractor(it) },
+            )
+          }
 
           Row(
             modifier = Modifier.fillMaxWidth(),

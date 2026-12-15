@@ -1,6 +1,7 @@
 package com.stillon.app.data.local
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -27,7 +28,7 @@ class StillOnConverters {
       ProcessedMessageEntity::class,
     ],
   version = 1,
-  exportSchema = false,
+  exportSchema = true,
 )
 @TypeConverters(StillOnConverters::class)
 abstract class StillOnDatabase : RoomDatabase() {
@@ -45,7 +46,13 @@ abstract class StillOnDatabase : RoomDatabase() {
                 StillOnDatabase::class.java,
                 "stillon.db",
               )
-              .fallbackToDestructiveMigration(dropAllTables = true)
+              .apply {
+                val isDebug =
+                  (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                if (isDebug) {
+                  fallbackToDestructiveMigration(dropAllTables = true)
+                }
+              }
               .build()
               .also { instance = it }
         }

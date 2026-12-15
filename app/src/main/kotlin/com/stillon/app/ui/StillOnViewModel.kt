@@ -1,6 +1,7 @@
 package com.stillon.app.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -79,6 +80,9 @@ class StillOnViewModel(application: Application) : AndroidViewModel(application)
   private val _modelImportBusy = MutableStateFlow(false)
   val modelImportBusy: StateFlow<Boolean> = _modelImportBusy.asStateFlow()
 
+  private val _modelError = MutableStateFlow<String?>(null)
+  val modelError: StateFlow<String?> = _modelError.asStateFlow()
+
   fun refreshNotificationAccess() {
     _notificationAccessGranted.value =
       NotificationAccessHelper.isNotificationAccessEnabled(getApplication())
@@ -111,6 +115,10 @@ class StillOnViewModel(application: Application) : AndroidViewModel(application)
     settingsStore.setPreferGpu(preferGpu)
   }
 
+  fun setUseLlmExtractor(enabled: Boolean) {
+    settingsStore.setUseLlmExtractor(enabled)
+  }
+
   fun completeOnboarding() {
     settingsStore.setOnboardingCompleted(true)
   }
@@ -118,21 +126,43 @@ class StillOnViewModel(application: Application) : AndroidViewModel(application)
   fun importModelFromUri(uri: Uri) {
     viewModelScope.launch {
       _modelImportBusy.value = true
+      _modelError.value = null
       try {
-        val copiedPath =
+        val result =
           withContext(Dispatchers.IO) {
             val resolver = getApplication<Application>().contentResolver
-            val fileName = resolveDisplayName(uri) ?: "gemma.litertlm"
+            runCatching {
+              resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val fileName = resolveDisplayName(uri)
+            if (fileName.isNullOrBlank() || !fileName.endsWith(".litertlm", ignoreCase = true)) {
+              return@withContext Result.failure<String>(
+                IllegalArgumentException("Please select a valid .litertlm model file.")
+              )
+            }
             val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
             val dest = File(modelsDir, fileName)
-            resolver.openInputStream(uri)?.use { input ->
-              dest.outputStream().use { output -> input.copyTo(output) }
-            } ?: return@withContext null
-            dest.absolutePath
+            try {
+              resolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+              } ?: return@withContext Result.failure<String>(
+                IllegalStateException("Could not open the selected file.")
+              )
+              if (dest.length() < 1024L) {
+                dest.delete()
+                return@withContext Result.failure<String>(
+                  IllegalArgumentException("Selected file is empty or too small to be a .litertlm model.")
+                )
+              }
+              Result.success(dest.absolutePath)
+            } catch (e: Exception) {
+              dest.delete()
+              Result.failure<String>(e)
+            }
           }
-        if (copiedPath != null) {
-          settingsStore.setModelPath(copiedPath)
-        }
+        result
+          .onSuccess { path -> settingsStore.setModelPath(path) }
+          .onFailure { err -> _modelError.value = err.message ?: "Model import failed." }
       } finally {
         _modelImportBusy.value = false
       }
@@ -140,6 +170,7 @@ class StillOnViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun clearModelSelection() {
+    _modelError.value = null
     settingsStore.setModelPath(null)
   }
 

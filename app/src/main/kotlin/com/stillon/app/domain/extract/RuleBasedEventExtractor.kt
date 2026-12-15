@@ -18,12 +18,26 @@ class RuleBasedEventExtractor(
     message: IncomingMessage,
     existingTitles: List<String>,
   ): ExtractionResult {
-    val raw = message.text.trim()
-    if (raw.isBlank()) {
+    val trimmed = message.text.trim()
+    if (trimmed.isBlank()) {
       return noneResult("Empty message")
     }
+    if (trimmed.none { it.isLetterOrDigit() }) {
+      return noneResult("Emoji or punctuation only")
+    }
+
+    // Strip common notification edit markers and bound very long forwards to prevent regex stalls.
+    val raw =
+      trimmed
+        .replace(EDITED_SUFFIX_PATTERN, "")
+        .trim()
+        .let { if (it.length > 1000) it.take(1000) else it }
 
     val normalized = raw.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    if (DELETED_MESSAGE_PATTERNS.any { it.containsMatchIn(normalized) }) {
+      return noneResult("Deleted message notification")
+    }
+
     val baseDate = Instant.ofEpochMilli(message.timestampMs).atZone(zoneId).toLocalDate()
 
     if (isPureChatter(normalized)) {
@@ -78,6 +92,9 @@ class RuleBasedEventExtractor(
     }
 
     val title = extractTitle(raw, existingTitles)
+    val isPastDate =
+      extractedDate != null &&
+        runCatching { LocalDate.parse(extractedDate).isBefore(baseDate) }.getOrDefault(false)
     val confidence =
       computeConfidence(
         action = action,
@@ -89,6 +106,7 @@ class RuleBasedEventExtractor(
         hasUncertaintyCue = hasUncertaintyCue,
         hasVagueTimeCue = hasVagueTimeCue,
         hasMultipleTimes = hasMultipleAmbiguousTimes(normalized, hasChangeCue),
+        isPastDate = isPastDate,
         rawText = raw,
       )
 
@@ -96,6 +114,7 @@ class RuleBasedEventExtractor(
       append("Rule-based ${action.name.lowercase(Locale.ROOT)}")
       if (hasUncertaintyCue) append(" (tentative wording)")
       if (hasVagueTimeCue) append(" (vague time/date)")
+      if (isPastDate) append(" (past date reference)")
       if (title.isNullOrBlank()) append(" (missing clear subject)")
     }
 
@@ -384,6 +403,7 @@ class RuleBasedEventExtractor(
     hasUncertaintyCue: Boolean,
     hasVagueTimeCue: Boolean,
     hasMultipleTimes: Boolean,
+    isPastDate: Boolean,
     rawText: String,
   ): Float {
     var score = 0.50f
@@ -400,13 +420,14 @@ class RuleBasedEventExtractor(
     if (hasUncertaintyCue) score -= 0.40f
     if (hasVagueTimeCue && dateIso == null && time24 == null && venue == null) score -= 0.35f
     if (hasMultipleTimes) score -= 0.45f
+    if (isPastDate) score -= 0.35f
     if (action == ExtractionAction.CHANGED && dateIso == null && time24 == null && venue == null) {
       score -= 0.25f
     }
     if (rawText.trimEnd().endsWith("?")) score -= 0.25f
     if (title.isNullOrBlank()) score -= 0.15f
 
-    val cappedMax = if (hasUncertaintyCue || hasMultipleTimes) 0.55f else 0.98f
+    val cappedMax = if (hasUncertaintyCue || hasMultipleTimes || isPastDate) 0.55f else 0.98f
     return score.coerceIn(0.05f, cappedMax)
   }
 
@@ -483,9 +504,19 @@ class RuleBasedEventExtractor(
         Regex("\\bcancel\\s*(aayiduchu|ayiduchu|aachu|pannitanga|pannitaanga|agiduchu|panrom)\\b"),
       )
 
+    private val EDITED_SUFFIX_PATTERN = Regex("\\s*(?:\\(edited\\)|\\[edited\\])\\s*$", RegexOption.IGNORE_CASE)
+
+    private val DELETED_MESSAGE_PATTERNS =
+      listOf(
+        Regex("\\bthis message was deleted\\b"),
+        Regex("\\byou deleted this message\\b"),
+        Regex("\\bthis message was removed\\b"),
+        Regex("^message deleted$"),
+      )
+
     private val CHANGE_PATTERNS =
       listOf(
-        Regex("\\b(shift|shifted|postpone|postponed|prepone|preponed|reschedule|rescheduled|move|moved|extend|extended|push|pushed|delay|delayed|update|updated|change|changed)\\b"),
+        Regex("\\b(shift|shifted|postpone|postponed|prepone|preponed|reschedule|rescheduled|reinstated|back on|move|moved|extend|extended|push|pushed|delay|delayed|update|updated|change|changed)\\b"),
         Regex("\\b(instead of|now at|now on|new time|new date|new venue|changed to|moved to|shifted to)\\b"),
         Regex("\\b(shift\\s*(aayiduchu|ayiduchu|aachu|pannitanga|pannitaanga)|postpone\\s*(aayiduchu|aachu)|extend\\s*(aayiduchu|aachu)|maathitanga|maathitaanga|mathitanga|late aagum)\\b"),
       )
@@ -562,7 +593,7 @@ class RuleBasedEventExtractor(
 
     private val TITLE_CUT_PATTERN =
       Regex(
-        "\\s+(?:is\\s+|are\\s+|has been\\s+|got\\s+)?(?:on|at|in|from|for|scheduled|shifted|postponed|preponed|rescheduled|moved|extended|pushed|delayed|updated|changed|cancel+ed|canceled|called off)\\b|\\s+->\\s+",
+        "\\s+(?:is\\s+|are\\s+|has been\\s+|got\\s+)?(?:on|at|in|from|for|back on|scheduled|shifted|postponed|preponed|rescheduled|reinstated|moved|extended|pushed|delayed|updated|changed|cancel+ed|canceled|called off)\\b|\\s+->\\s+",
         RegexOption.IGNORE_CASE,
       )
   }

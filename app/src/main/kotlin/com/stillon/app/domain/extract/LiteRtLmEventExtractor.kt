@@ -66,6 +66,7 @@ class LiteRtLmEventExtractor(
   private var engine: Engine? = null
   private var loadedPath: String? = null
   private var loadedUseGpu: Boolean = false
+  @Volatile var llmEnabled: Boolean = false
 
   private val _modelStatus = MutableStateFlow<ModelStatus>(ModelStatus.NotConfigured)
   val modelStatus: StateFlow<ModelStatus> = _modelStatus.asStateFlow()
@@ -128,7 +129,7 @@ class LiteRtLmEventExtractor(
     existingTitles: List<String>,
   ): ExtractionResult {
     val activeEngine = engine
-    if (activeEngine == null) {
+    if (!llmEnabled || activeEngine == null) {
       return fallback.extract(message, existingTitles)
     }
 

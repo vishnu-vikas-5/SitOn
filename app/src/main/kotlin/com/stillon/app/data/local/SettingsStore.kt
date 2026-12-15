@@ -10,6 +10,7 @@ data class StillOnSettings(
   val filterChatsStrictly: Boolean = true,
   val modelPath: String? = null,
   val preferGpu: Boolean = false,
+  val useLlmExtractor: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -25,6 +26,7 @@ class SettingsStore(context: Context) {
       filterChatsStrictly = prefs.getBoolean(KEY_FILTER_CHATS_STRICTLY, true),
       modelPath = prefs.getString(KEY_MODEL_PATH, null),
       preferGpu = prefs.getBoolean(KEY_PREFER_GPU, false),
+      useLlmExtractor = prefs.getBoolean(KEY_USE_LLM_EXTRACTOR, false),
     )
 
   fun setOnboardingCompleted(completed: Boolean) {
@@ -47,10 +49,16 @@ class SettingsStore(context: Context) {
     _settings.value = readSettings()
   }
 
+  fun setUseLlmExtractor(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_USE_LLM_EXTRACTOR, enabled).apply()
+    _settings.value = readSettings()
+  }
+
   companion object {
     private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
     private const val KEY_FILTER_CHATS_STRICTLY = "filter_chats_strictly"
     private const val KEY_MODEL_PATH = "model_path"
     private const val KEY_PREFER_GPU = "prefer_gpu"
+    private const val KEY_USE_LLM_EXTRACTOR = "use_llm_extractor"
   }
 }

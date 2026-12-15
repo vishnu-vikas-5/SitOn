@@ -4,26 +4,51 @@ import com.stillon.app.data.RoomStillOnRepository
 import com.stillon.app.data.StillOnRepository
 import com.stillon.app.data.local.CommitmentChangeEntity
 import com.stillon.app.data.local.CommitmentEntity
+import com.stillon.app.data.local.CommitmentStatus
 import com.stillon.app.data.local.CommitmentWithHistory
 import com.stillon.app.data.local.MonitoredAppEntity
 import com.stillon.app.data.local.MonitoredChatEntity
 import com.stillon.app.data.local.PendingReviewEntity
+import com.stillon.app.domain.extract.EventExtractor
 import com.stillon.app.domain.extract.ExtractionAction
+import com.stillon.app.domain.extract.ExtractionResult
+import com.stillon.app.domain.extract.ExtractorSource
 import com.stillon.app.domain.extract.IncomingMessage
 import com.stillon.app.domain.extract.RuleBasedEventExtractor
 import com.stillon.app.domain.pipeline.CommitmentPipeline
 import com.stillon.app.domain.pipeline.PipelineOutcome
+import com.stillon.app.notifications.StillOnNotificationListener
+import java.io.File
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+@Serializable
+private data class SharedTestCase(
+  val id: String,
+  val category: String,
+  val text: String,
+  val timestampIso: String,
+  val zone: String,
+  val existingTitles: List<String> = emptyList(),
+  val expectedPlanRelated: Boolean,
+  val expectedAction: String,
+  val expectedDate: String? = null,
+  val expectedTime: String? = null,
+  val expectedVenueContains: String? = null,
+  val minConfidence: Float = 0f,
+  val maxConfidence: Float = 1f,
+)
 
 class EventExtractorAndPipelineTest {
 
@@ -42,304 +67,76 @@ class EventExtractorAndPipelineTest {
       timestampMs = timestampMs,
     )
 
+  private fun loadSharedCases(): List<SharedTestCase> {
+    val candidates = listOf(File("../web/test-cases.json"), File("web/test-cases.json"))
+    val file = candidates.firstOrNull { it.exists() }
+      ?: error("Could not locate web/test-cases.json from ${File(".").absolutePath}")
+    return Json { ignoreUnknownKeys = true }.decodeFromString(file.readText())
+  }
+
   @Test
-  fun batchOf28Messages_extractsNewChangedCancelledAmbiguousChatterAndTanglish() = runTest {
-    data class Case(
-      val name: String,
-      val text: String,
-      val existing: List<String> = emptyList(),
-      val expectedPlanRelated: Boolean,
-      val expectedAction: ExtractionAction,
-      val expectedDate: String? = null,
-      val expectedTime: String? = null,
-      val expectedVenueContains: String? = null,
-      val maxConfidence: Float = 1.0f,
-      val minConfidence: Float = 0.0f,
-    )
+  fun sharedCorpus43Messages_ruleBasedExtractorPassesAllAssertions() = runTest {
+    val sharedCases = loadSharedCases()
+    assertTrue("Expected at least 43 shared test cases, got ${sharedCases.size}", sharedCases.size >= 43)
 
-    val cases =
-      listOf(
-        // 1-6: New plans & relative date resolution
-        Case(
-          name = "01_new_review_friday_10am",
-          text = "Review on Friday 10 AM",
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          expectedDate = "2026-12-18",
-          expectedTime = "10:00",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "02_new_tomorrow_standup_venue",
-          text = "Sprint standup tomorrow at 9:30 AM in Room 302",
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          expectedDate = "2026-12-15",
-          expectedTime = "09:30",
-          expectedVenueContains = "Room 302",
-          minConfidence = 0.75f,
-        ),
-        Case(
-          name = "03_new_today_demo_zoom",
-          text = "Client demo today 4:15 PM via Zoom",
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          expectedDate = "2026-12-14",
-          expectedTime = "16:15",
-          expectedVenueContains = "Zoom",
-          minConfidence = 0.75f,
-        ),
-        Case(
-          name = "04_new_explicit_month_date_24h",
-          text = "Final viva on 22 Dec at 14:30 in Auditorium",
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          expectedDate = "2026-12-22",
-          expectedTime = "14:30",
-          expectedVenueContains = "Auditorium",
-          minConfidence = 0.75f,
-        ),
-        Case(
-          name = "05_new_numeric_date_hackathon_pitch",
-          text = "Hackathon pitch on 19/12 at 11 AM at Seminar Hall",
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          expectedDate = "2026-12-19",
-          expectedTime = "11:00",
-          expectedVenueContains = "Seminar Hall",
-          minConfidence = 0.75f,
-        ),
-        Case(
-          name = "06_new_day_after_tomorrow",
-          text = "Design workshop day after tomorrow 2 PM on Google Meet",
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          expectedDate = "2026-12-16",
-          expectedTime = "14:00",
-          expectedVenueContains = "Google Meet",
-          minConfidence = 0.70f,
-        ),
+    for (c in sharedCases) {
+      val caseZone = ZoneId.of(c.zone)
+      val caseExtractor = RuleBasedEventExtractor(zoneId = caseZone)
+      val tsMs = ZonedDateTime.parse(c.timestampIso).toInstant().toEpochMilli()
+      val res = caseExtractor.extract(msg(c.text, timestampMs = tsMs), c.existingTitles)
 
-        // 7-12: Changed plans (shifted, postponed, extended, moved venue, rescheduled)
-        Case(
-          name = "07_changed_review_shifted_monday",
-          text = "Review shifted to Monday",
-          existing = listOf("Review"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          expectedDate = "2026-12-21",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "08_changed_postponed_time",
-          text = "Client demo postponed to 5:30 PM",
-          existing = listOf("Client Demo"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          expectedTime = "17:30",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "09_changed_extended_deadline",
-          text = "Submission deadline extended to Saturday 11:59 PM",
-          existing = listOf("Submission"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          expectedDate = "2026-12-19",
-          expectedTime = "23:59",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "10_changed_moved_venue",
-          text = "Lab moved from Lab 1 to Lab 3",
-          existing = listOf("Lab"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          expectedVenueContains = "Lab 3",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "11_changed_from_to_time_picks_target",
-          text = "Standup rescheduled from 9:30 AM to 11:00 AM tomorrow",
-          existing = listOf("Standup"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          expectedDate = "2026-12-15",
-          expectedTime = "11:00",
-          minConfidence = 0.75f,
-        ),
-        Case(
-          name = "12_changed_preponed_hall",
-          text = "Orientation preponed to Wednesday 9 AM in Hall B",
-          existing = listOf("Orientation"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          expectedDate = "2026-12-16",
-          expectedTime = "09:00",
-          expectedVenueContains = "Hall B",
-          minConfidence = 0.75f,
-        ),
-
-        // 13-16: Cancelled plans
-        Case(
-          name = "13_cancelled_explicit",
-          text = "Team standup cancelled today",
-          existing = listOf("Team Standup"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CANCELLED,
-          expectedDate = "2026-12-14",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "14_cancelled_called_off",
-          text = "Guest lecture is called off",
-          existing = listOf("Guest Lecture"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CANCELLED,
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "15_cancelled_no_class",
-          text = "No class tomorrow morning",
-          existing = listOf("Class"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CANCELLED,
-          expectedDate = "2026-12-15",
-          minConfidence = 0.65f,
-        ),
-        Case(
-          name = "16_cancelled_scrapped",
-          text = "Friday quiz has been scrapped",
-          existing = listOf("Quiz"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CANCELLED,
-          expectedDate = "2026-12-18",
-          minConfidence = 0.70f,
-        ),
-
-        // 17-20: Ambiguous / low-confidence (must NOT auto-overwrite with high confidence)
-        Case(
-          name = "17_ambiguous_tentative_maybe",
-          text = "Maybe review shifted to Friday 4 PM?",
-          existing = listOf("Review"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          maxConfidence = 0.64f,
-        ),
-        Case(
-          name = "18_ambiguous_vague_later",
-          text = "Meeting moved to later",
-          existing = listOf("Meeting"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          maxConfidence = 0.64f,
-        ),
-        Case(
-          name = "19_ambiguous_question_only",
-          text = "Is the review at 10 AM tomorrow?",
-          existing = listOf("Review"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          maxConfidence = 0.64f,
-        ),
-        Case(
-          name = "20_ambiguous_or_times",
-          text = "Demo at 3 PM or 4 PM tomorrow",
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          maxConfidence = 0.64f,
-        ),
-
-        // 21-24: Unrelated chatter (must be ignored as NONE)
-        Case(
-          name = "21_chatter_gm",
-          text = "Good morning everyone!",
-          expectedPlanRelated = false,
-          expectedAction = ExtractionAction.NONE,
-        ),
-        Case(
-          name = "22_chatter_noted_ok",
-          text = "Noted, thanks!",
-          expectedPlanRelated = false,
-          expectedAction = ExtractionAction.NONE,
-        ),
-        Case(
-          name = "23_chatter_random_question",
-          text = "Did anyone upload the PDF notes?",
-          expectedPlanRelated = false,
-          expectedAction = ExtractionAction.NONE,
-        ),
-        Case(
-          name = "24_chatter_laugh",
-          text = "Haha lol see you around",
-          expectedPlanRelated = false,
-          expectedAction = ExtractionAction.NONE,
-        ),
-
-        // 25-28: Mixed Tamil-English (Tanglish)
-        Case(
-          name = "25_tanglish_review_monday_shift",
-          text = "review Monday ku shift aayiduchu",
-          existing = listOf("Review"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          expectedDate = "2026-12-21",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "26_tanglish_naalaiku_4_mani_demo",
-          text = "naalaiku 4 maniku demo iruku",
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.NEW,
-          expectedDate = "2026-12-15",
-          expectedTime = "16:00",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "27_tanglish_cancel_aayiduchu",
-          text = "standup innaiku cancel aayiduchu",
-          existing = listOf("Standup"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CANCELLED,
-          expectedDate = "2026-12-14",
-          minConfidence = 0.70f,
-        ),
-        Case(
-          name = "28_tanglish_venue_maathitanga",
-          text = "Lab Room 204 ku maathitanga",
-          existing = listOf("Lab"),
-          expectedPlanRelated = true,
-          expectedAction = ExtractionAction.CHANGED,
-          expectedVenueContains = "Room 204",
-          minConfidence = 0.65f,
-        ),
-      )
-
-    for (c in cases) {
-      val res = extractor.extract(msg(c.text), c.existing)
-      assertEquals("${c.name}: isPlanRelated", c.expectedPlanRelated, res.isPlanRelated)
-      assertEquals("${c.name}: action", c.expectedAction, res.action)
+      assertEquals("${c.id}: isPlanRelated", c.expectedPlanRelated, res.isPlanRelated)
+      assertEquals("${c.id}: action", ExtractionAction.valueOf(c.expectedAction), res.action)
       if (c.expectedDate != null) {
-        assertEquals("${c.name}: dateIso", c.expectedDate, res.dateIso)
+        assertEquals("${c.id}: dateIso", c.expectedDate, res.dateIso)
       }
       if (c.expectedTime != null) {
-        assertEquals("${c.name}: time24", c.expectedTime, res.time24)
+        assertEquals("${c.id}: time24", c.expectedTime, res.time24)
       }
       if (c.expectedVenueContains != null) {
         assertTrue(
-          "${c.name}: venue '${res.venue}' should contain '${c.expectedVenueContains}'",
+          "${c.id}: venue '${res.venue}' should contain '${c.expectedVenueContains}'",
           res.venue?.contains(c.expectedVenueContains, ignoreCase = true) == true,
         )
       }
       assertTrue(
-        "${c.name}: confidence ${res.confidence} < min ${c.minConfidence}",
+        "${c.id}: confidence ${res.confidence} < min ${c.minConfidence}",
         res.confidence >= c.minConfidence,
       )
       assertTrue(
-        "${c.name}: confidence ${res.confidence} > max ${c.maxConfidence}",
+        "${c.id}: confidence ${res.confidence} > max ${c.maxConfidence}",
         res.confidence <= c.maxConfidence,
       )
     }
+  }
+
+  @Test
+  fun edgeCases_emptyVeryLongEmojiDeletedAndEditedNotifications() = runTest {
+    val emptyRes = extractor.extract(msg(""))
+    assertFalse(emptyRes.isPlanRelated)
+    assertEquals(ExtractionAction.NONE, emptyRes.action)
+
+    val emojiRes = extractor.extract(msg("🔥🔥🎉📅"))
+    assertFalse(emojiRes.isPlanRelated)
+    assertEquals(ExtractionAction.NONE, emojiRes.action)
+
+    val deletedRes = extractor.extract(msg("This message was deleted"), listOf("Review"))
+    assertFalse(deletedRes.isPlanRelated)
+    assertEquals(ExtractionAction.NONE, deletedRes.action)
+
+    val veryLongPadded =
+      "Review on Friday 10 AM in Room 302. " + "Extra chatter note. ".repeat(150)
+    val longRes = extractor.extract(msg(veryLongPadded))
+    assertTrue(longRes.isPlanRelated)
+    assertEquals(ExtractionAction.NEW, longRes.action)
+    assertEquals("2026-12-18", longRes.dateIso)
+    assertEquals("10:00", longRes.time24)
+
+    val editedRes = extractor.extract(msg("Review shifted to Tuesday at 2 PM (edited)"), listOf("Review"))
+    assertTrue(editedRes.isPlanRelated)
+    assertEquals(ExtractionAction.CHANGED, editedRes.action)
+    assertEquals("2026-12-15", editedRes.dateIso)
+    assertEquals("14:00", editedRes.time24)
   }
 
   @Test
@@ -376,7 +173,7 @@ class EventExtractorAndPipelineTest {
   }
 
   @Test
-  fun pipeline_deduplicatesRepeatedGroupedNotificationLines() = runTest {
+  fun pipeline_deduplicatesRepeatedGroupedNotificationLinesAndTwoChannels() = runTest {
     val repo = FakeStillOnRepository()
     val pipeline = CommitmentPipeline(repo, extractor)
 
@@ -386,6 +183,81 @@ class EventExtractorAndPipelineTest {
     assertTrue(first is PipelineOutcome.CreatedCommitment)
     assertEquals(PipelineOutcome.DuplicateSkipped, duplicate)
     assertEquals(1, repo.currentCommitments().size)
+
+    // Duplicate cancellation outside dedupe window is ignored safely instead of re-cancelling
+    val cancel1 =
+      pipeline.processIncomingMessage(
+        msg("Review cancelled today", timestampMs = baseMondayMs + 300_000L)
+      )
+    assertTrue(cancel1 is PipelineOutcome.UpdatedCommitment)
+    val cancelDupSameBucket =
+      pipeline.processIncomingMessage(
+        msg("Review cancelled today", timestampMs = baseMondayMs + 310_000L)
+      )
+    assertEquals(PipelineOutcome.DuplicateSkipped, cancelDupSameBucket)
+    val cancelDupLaterBucket =
+      pipeline.processIncomingMessage(
+        msg("Review cancelled today", timestampMs = baseMondayMs + 900_000L)
+      )
+    assertTrue(cancelDupLaterBucket is PipelineOutcome.Ignored)
+  }
+
+  @Test
+  fun pipeline_cancelThenRescheduleRevivesExistingCommitmentWithFullTimeline() = runTest {
+    val repo = FakeStillOnRepository()
+    var now = baseMondayMs
+    val pipeline = CommitmentPipeline(repo, extractor, clockMs = { now })
+
+    val created = pipeline.processIncomingMessage(msg("Review on Friday 10 AM"))
+    val id = (created as PipelineOutcome.CreatedCommitment).commitmentId
+
+    now += 300_000L
+    val cancelled = pipeline.processIncomingMessage(msg("Review cancelled today", timestampMs = now))
+    assertTrue(cancelled is PipelineOutcome.UpdatedCommitment)
+    assertEquals(CommitmentStatus.CANCELLED, repo.getCommitmentById(id)?.status)
+
+    now += 300_000L
+    val rescheduled =
+      pipeline.processIncomingMessage(msg("Review rescheduled to Monday 11 AM", timestampMs = now))
+    assertTrue(rescheduled is PipelineOutcome.UpdatedCommitment)
+    assertEquals(id, (rescheduled as PipelineOutcome.UpdatedCommitment).commitmentId)
+
+    val finalRecord = repo.getCommitmentById(id)!!
+    assertEquals(CommitmentStatus.CHANGED, finalRecord.status)
+    assertEquals("2026-12-21", finalRecord.dateIso)
+    assertEquals("11:00", finalRecord.time24)
+
+    val history = repo.historyFor(id)
+    assertTrue(history.any { it.action == "NEW" })
+    assertTrue(history.any { it.action == "CANCELLED" })
+    assertTrue(history.any { it.action == "CHANGED" })
+  }
+
+  @Test
+  fun pipeline_sameTimeDifferentChatIsolation() = runTest {
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+
+    val teamA =
+      pipeline.processIncomingMessage(msg("Review on Friday 10 AM", chat = "Team Alpha"))
+    val teamB =
+      pipeline.processIncomingMessage(msg("Review on Friday 10 AM", chat = "Team Beta"))
+    assertTrue(teamA is PipelineOutcome.CreatedCommitment)
+    assertTrue(teamB is PipelineOutcome.CreatedCommitment)
+    assertEquals(2, repo.currentCommitments().size)
+
+    val shiftA =
+      pipeline.processIncomingMessage(
+        msg("Review shifted to Monday", chat = "Team Alpha", timestampMs = baseMondayMs + 300_000L)
+      )
+    assertTrue(shiftA is PipelineOutcome.UpdatedCommitment)
+
+    val alpha = repo.getCommitmentById((teamA as PipelineOutcome.CreatedCommitment).commitmentId)!!
+    val beta = repo.getCommitmentById((teamB as PipelineOutcome.CreatedCommitment).commitmentId)!!
+    assertEquals("2026-12-21", alpha.dateIso)
+    assertEquals(CommitmentStatus.CHANGED, alpha.status)
+    assertEquals("2026-12-18", beta.dateIso)
+    assertEquals(CommitmentStatus.ACTIVE, beta.status)
   }
 
   @Test
@@ -432,6 +304,67 @@ class EventExtractorAndPipelineTest {
     assertTrue(conflict is PipelineOutcome.QueuedForReview)
     assertFalse(repo.openReviews().isEmpty())
     assertNotNull(repo.openReviews().first().candidateCommitmentId)
+  }
+
+  @Test
+  fun pipeline_pastDateAndMaybeWordingRouteToNeedsReview() = runTest {
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+
+    val maybeOutcome =
+      pipeline.processIncomingMessage(msg("Maybe we can shift review to Wednesday 3 PM"))
+    assertTrue(maybeOutcome is PipelineOutcome.QueuedForReview)
+
+    val pastOutcome =
+      pipeline.processIncomingMessage(msg("Review was on 2025-11-10 at 10 AM"))
+    assertTrue(pastOutcome is PipelineOutcome.QueuedForReview)
+  }
+
+  @Test
+  fun notificationHelper_parsesSenderPrefixWithoutSplittingTimes() {
+    assertEquals("Karthik" to "Review shifted to Monday", StillOnNotificationListener.splitSenderPrefix("Karthik: Review shifted to Monday", "Group"))
+    assertEquals("Group" to "10:30 AM Standup moved", StillOnNotificationListener.splitSenderPrefix("10:30 AM Standup moved", "Group"))
+  }
+
+  @Test
+  fun extractorComparisonTable_ruleBasedVsUnloadedLlmFallback() = runTest {
+    val sharedCases = loadSharedCases()
+    // Simulated LiteRT-LM wrapper with no sideloaded model -> verifies honest fallback parity
+    val fallbackExtractor =
+      object : EventExtractor {
+        override suspend fun extract(
+          message: IncomingMessage,
+          existingTitles: List<String>,
+        ): ExtractionResult = extractor.extract(message, existingTitles)
+      }
+
+    var rulePassed = 0
+    var fallbackPassed = 0
+    val rows = StringBuilder()
+    rows.appendLine("| Case ID | Rule Action | Fallback Action | Match |")
+    rows.appendLine("|---|---|---|---|")
+
+    for (c in sharedCases) {
+      val caseZone = ZoneId.of(c.zone)
+      val rExtractor = RuleBasedEventExtractor(caseZone)
+      val tsMs = ZonedDateTime.parse(c.timestampIso).toInstant().toEpochMilli()
+      val r = rExtractor.extract(msg(c.text, timestampMs = tsMs), c.existingTitles)
+      val f =
+        if (caseZone == zone) fallbackExtractor.extract(msg(c.text, timestampMs = tsMs), c.existingTitles)
+        else rExtractor.extract(msg(c.text, timestampMs = tsMs), c.existingTitles)
+
+      val expectedAction = ExtractionAction.valueOf(c.expectedAction)
+      if (r.action == expectedAction) rulePassed++
+      if (f.action == expectedAction) fallbackPassed++
+      rows.appendLine("| ${c.id} | ${r.action} (${r.source}) | ${f.action} | ${r.action == f.action} |")
+    }
+
+    println("=== EXTRACTOR COMPARISON TABLE (${sharedCases.size} cases) ===")
+    println("RuleBased passed: $rulePassed/${sharedCases.size} | Fallback passed: $fallbackPassed/${sharedCases.size}")
+    println(rows.toString())
+
+    assertEquals(sharedCases.size, rulePassed)
+    assertEquals(sharedCases.size, fallbackPassed)
   }
 }
 

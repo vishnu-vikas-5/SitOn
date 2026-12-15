@@ -8,6 +8,7 @@ import com.stillon.app.data.local.StillOnDatabase
 import com.stillon.app.domain.extract.LiteRtLmEventExtractor
 import com.stillon.app.domain.extract.RuleBasedEventExtractor
 import com.stillon.app.domain.pipeline.CommitmentPipeline
+import com.stillon.app.notifications.StillOnNotificationListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,8 +47,10 @@ class StillOnApp : Application() {
     pipeline = CommitmentPipeline(repository = repository, extractor = liteRtLmExtractor)
 
     appScope.launch { repository.ensureDefaultAppsSeeded() }
+    StillOnNotificationListener.requestRebindSafely(this)
     appScope.launch {
       settingsStore.settings.collectLatest { settings ->
+        liteRtLmExtractor.llmEnabled = settings.useLlmExtractor
         liteRtLmExtractor.configureModelAsync(
           modelPath = settings.modelPath,
           preferGpu = settings.preferGpu,

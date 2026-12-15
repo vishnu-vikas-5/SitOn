@@ -1,6 +1,8 @@
 package com.stillon.app.notifications
 
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
@@ -15,6 +17,11 @@ import kotlinx.coroutines.launch
 class StillOnNotificationListener : NotificationListenerService() {
 
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  override fun onListenerDisconnected() {
+    super.onListenerDisconnected()
+    requestRebindSafely(applicationContext)
+  }
 
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
     if (sbn == null) return
@@ -52,6 +59,14 @@ class StillOnNotificationListener : NotificationListenerService() {
   }
 
   companion object {
+    fun requestRebindSafely(context: Context) {
+      if (NotificationAccessHelper.isNotificationAccessEnabled(context)) {
+        runCatching {
+          requestRebind(ComponentName(context, StillOnNotificationListener::class.java))
+        }
+      }
+    }
+
     internal fun extractMessagesFromNotification(
       packageName: String,
       notification: Notification,
