@@ -13,6 +13,7 @@ export class FolderWatcher {
     this.onImported = onImported || (() => {});
     this.onError = onError || (() => {});
     this._watcher = null;
+    this._timer = null;
     this._folderPath = null;
     this._debounceTimer = null;
   }
@@ -34,11 +35,21 @@ export class FolderWatcher {
     } catch (err) {
       this.onError(err);
     }
+
+    // Periodic fallback scan catches atomic Finder/AirDrop moves where fs.watch misses an event
+    this._timer = setInterval(() => {
+      this.scanNow();
+    }, 3000);
+    this._timer.unref?.();
   }
 
   stop() {
     clearTimeout(this._debounceTimer);
     this._debounceTimer = null;
+    if (this._timer) {
+      clearInterval(this._timer);
+      this._timer = null;
+    }
     if (this._watcher) {
       this._watcher.close();
       this._watcher = null;

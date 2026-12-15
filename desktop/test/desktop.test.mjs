@@ -364,6 +364,7 @@ test("Part 3 Step 3.1 NotificationReader filters bundles, discards chatter, dedu
     assert.equal(res1.status, "OK");
     assert.equal(res1.scanned, 3); // Notes row ignored at SQL level before plist decoding
     assert.equal(res1.accepted, 2); // Chatter 'ok noted thanks' discarded in memory
+    assert.equal(reader.pollOnce().status, "UNCHANGED"); // Skips Python completely when DB & WAL unchanged
     assert.equal(store.state.commitments.length, 1);
     assert.equal(store.state.commitments[0].dateIso, "2026-12-21");
     assert.equal(store.state.commitments[0].status, "CHANGED");

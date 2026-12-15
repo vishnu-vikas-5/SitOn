@@ -30,7 +30,7 @@ export class NotificationReader {
     setLastSeenAppleDate,
     onScheduleAccepted,
     onUnsupportedFailure,
-    pollIntervalMs = 5000,
+    pollIntervalMs = 1500,
     runPythonQuery = null,
   }) {
     this.core = core;
@@ -45,22 +45,64 @@ export class NotificationReader {
 
     this.enabled = false;
     this._timer = null;
+    this._watcher = null;
+    this._debounceTimer = null;
+    this._lastStatSig = null;
   }
 
   start() {
     if (this.enabled) return;
     this.enabled = true;
+    this._lastStatSig = null;
     this._timer = setInterval(() => {
       this.pollOnce();
     }, this.pollIntervalMs);
     this._timer.unref?.();
+
+    const dbPath = this.getDbPath?.();
+    if (dbPath && !this._runPythonQuery) {
+      try {
+        this._watcher = fs.watch(path.dirname(dbPath), { persistent: false }, (_ev, fname) => {
+          if (fname && !String(fname).startsWith("db")) return;
+          clearTimeout(this._debounceTimer);
+          this._debounceTimer = setTimeout(() => {
+            this.pollOnce();
+          }, 200);
+        });
+      } catch {
+        // Fallback polling timer stays active
+      }
+    }
   }
 
   stop() {
     this.enabled = false;
+    this._lastStatSig = null;
+    clearTimeout(this._debounceTimer);
+    this._debounceTimer = null;
+    if (this._watcher) {
+      this._watcher.close();
+      this._watcher = null;
+    }
     if (this._timer) {
       clearInterval(this._timer);
       this._timer = null;
+    }
+  }
+
+  _computeDbStatSig(dbPath) {
+    try {
+      const sDb = fs.statSync(dbPath);
+      let walSig = "nowal";
+      try {
+        const sWal = fs.statSync(`${dbPath}-wal`);
+        walSig = `${sWal.size}:${sWal.mtimeMs}`;
+      } catch {
+        // WAL sidecar optional
+      }
+      return `${sDb.size}:${sDb.mtimeMs}|${walSig}`;
+    } catch {
+      return null;
     }
   }
 
@@ -76,6 +118,14 @@ export class NotificationReader {
     if (!dbPath) {
       this._failSafe("Notification reader stopped: unsupported format (DB path missing)");
       return { status: "ERROR", accepted: 0 };
+    }
+
+    if (!this._runPythonQuery) {
+      const sig = this._computeDbStatSig(dbPath);
+      if (sig && sig === this._lastStatSig) {
+        return { status: "UNCHANGED", accepted: 0 };
+      }
+      this._lastStatSig = sig;
     }
 
     let rows;

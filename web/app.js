@@ -1143,19 +1143,33 @@
   render();
 
   if (globalThis.StillOnDesktop) {
-    globalThis.StillOnDesktop.getState().then((initialSerialized) => {
-      if (!initialSerialized) return;
-      suppressDesktopBroadcast = true;
-      Object.assign(state, hydrateState(initialSerialized));
-      render();
-      suppressDesktopBroadcast = false;
-    });
-    globalThis.StillOnDesktop.onStateUpdated((incomingSerialized) => {
+    const syncIncomingDesktopState = (incomingSerialized) => {
       if (!incomingSerialized) return;
       suppressDesktopBroadcast = true;
       Object.assign(state, hydrateState(incomingSerialized));
       render();
+      const dlg = document.getElementById("detail-dialog");
+      if (dlg?.open && currentDetailCommitmentId != null) {
+        openDetailDialog(currentDetailCommitmentId, true);
+      }
       suppressDesktopBroadcast = false;
+    };
+    globalThis.StillOnDesktop.getState().then(syncIncomingDesktopState);
+    globalThis.StillOnDesktop.onStateUpdated(syncIncomingDesktopState);
+  } else {
+    window.addEventListener("storage", (e) => {
+      if (e.key === Core.STORAGE_KEY && e.newValue) {
+        try {
+          Object.assign(state, hydrateState(JSON.parse(e.newValue)));
+          render();
+          const dlg = document.getElementById("detail-dialog");
+          if (dlg?.open && currentDetailCommitmentId != null) {
+            openDetailDialog(currentDetailCommitmentId, true);
+          }
+        } catch (_err) {
+          // Ignore malformed storage event
+        }
+      }
     });
   }
 })();
