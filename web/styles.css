@@ -1185,6 +1185,322 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   cursor: pointer;
 }
 
+.picker-trigger {
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.picker-dialog {
+  max-width: 420px;
+}
+
+.picker-body {
+  padding: 1rem 1.15rem 1.2rem;
+}
+
+.picker-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.picker-stage[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .picker-stage:not([hidden]) {
+    animation: stillon-rise-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cal-nav-btn {
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0.35rem 0.65rem;
+}
+
+.cal-month-label {
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 1.08rem;
+  letter-spacing: -0.02em;
+  color: var(--burgundy);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.3rem;
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--burgundy);
+  opacity: 0.78;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.32rem;
+}
+
+.cal-day {
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1.5px solid transparent;
+  background: var(--butter);
+  color: var(--burgundy);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background-color 0.28s ease, color 0.28s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s ease;
+}
+
+.cal-day.is-outside {
+  background: var(--sage);
+  opacity: 0.45;
+  font-weight: 500;
+}
+
+.cal-day:hover {
+  border-color: var(--burgundy);
+  transform: translateY(-1px);
+}
+
+.cal-day.is-today {
+  border-color: var(--coral);
+}
+
+.cal-day.is-selected {
+  background: var(--burgundy);
+  color: var(--butter);
+  border-color: var(--burgundy);
+  box-shadow: 2px 2px 0 var(--coral);
+}
+
+.picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-top: 0.35rem;
+}
+
+.picker-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.clock-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cal-date-pill {
+  min-height: 36px;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.82rem;
+}
+
+.clock-readout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: var(--butter);
+  border: 1.5px solid var(--burgundy);
+  border-radius: 14px;
+  padding: 0.65rem 0.85rem;
+  box-shadow: 3px 3px 0 var(--burgundy);
+}
+
+.clock-digits {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.clock-unit-btn {
+  min-width: 54px;
+  min-height: 46px;
+  border-radius: 10px;
+  border: 1.5px solid var(--burgundy);
+  background: var(--sage);
+  color: var(--burgundy);
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 1.45rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.clock-unit-btn.is-active {
+  background: var(--burgundy);
+  color: var(--butter);
+}
+
+.clock-colon {
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--burgundy);
+  line-height: 1;
+}
+
+.clock-ampm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.clock-ampm-btn {
+  min-width: 48px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 7px;
+  border: 1.5px solid var(--burgundy);
+  background: var(--sage);
+  color: var(--burgundy);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.clock-ampm-btn.is-active {
+  background: var(--burgundy);
+  color: var(--butter);
+}
+
+.clock-face-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0.25rem 0;
+}
+
+.clock-face {
+  position: relative;
+  width: 256px;
+  height: 256px;
+  border-radius: 50%;
+  background: var(--butter);
+  border: 2px solid var(--burgundy);
+  box-shadow: 4px 4px 0 var(--burgundy);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.clock-face::after {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1px dashed var(--burgundy);
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.clock-center-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--coral);
+  border: 1.5px solid var(--burgundy);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.clock-hand {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.clock-hand-line {
+  position: absolute;
+  left: -1.5px;
+  bottom: 0;
+  width: 3px;
+  height: 92px;
+  background: var(--burgundy);
+  border-radius: 2px;
+}
+
+.clock-hand-tip {
+  position: absolute;
+  left: -18px;
+  bottom: 76px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--sage);
+  border: 2px solid var(--coral);
+  opacity: 0.55;
+}
+
+.clock-numbers {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.clock-num {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--burgundy);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.clock-num:hover {
+  background: var(--sage);
+}
+
+.clock-num.is-selected {
+  background: var(--burgundy);
+  color: var(--butter);
+}
+
 @media (forced-colors: active) {
 
   .commitment-card,

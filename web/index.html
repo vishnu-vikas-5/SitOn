@@ -208,7 +208,7 @@
             </div>
             <div class="field">
               <label for="msg-timestamp">Timestamp (optional)</label>
-              <input id="msg-timestamp" name="timestamp" type="datetime-local">
+              <input id="msg-timestamp" name="timestamp" type="text" class="picker-trigger" readonly placeholder="Pick date &amp; time…">
             </div>
           </div>
           <div class="field">
@@ -265,12 +265,12 @@
       </div>
       <div class="form-row">
         <div class="field">
-          <label for="plan-date-input">Date (YYYY-MM-DD)</label>
-          <input id="plan-date-input" name="date" type="date">
+          <label for="plan-date-input">Date</label>
+          <input id="plan-date-input" name="date" type="text" class="picker-trigger" readonly placeholder="Pick date…">
         </div>
         <div class="field">
-          <label for="plan-time-input">Time (24h)</label>
-          <input id="plan-time-input" name="time" type="time">
+          <label for="plan-time-input">Time</label>
+          <input id="plan-time-input" name="time" type="text" class="picker-trigger" readonly placeholder="Pick time…">
         </div>
       </div>
       <div class="form-row">
@@ -285,6 +285,78 @@
       </div>
       <button type="submit" class="btn btn-primary full-width" id="plan-form-submit">Save Plan</button>
     </form>
+  </dialog>
+
+  <dialog id="datetime-picker-dialog" class="picker-dialog" closedby="any" aria-labelledby="dt-picker-title">
+    <div class="dialog-header">
+      <div>
+        <h1 id="dt-picker-title">Select Date</h1>
+        <p class="muted" id="dt-picker-subtitle">Step 1 of 2 • Choose date first</p>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn btn-secondary" aria-label="Close calendar and clock picker">Close</button>
+      </form>
+    </div>
+
+    <div class="dialog-body picker-body">
+      <!-- STAGE 1: CALENDAR -->
+      <section id="picker-stage-date" class="picker-stage" aria-label="Calendar date selection">
+        <div class="cal-header">
+          <button type="button" class="btn btn-secondary cal-nav-btn" id="cal-prev-month" aria-label="Previous month">←</button>
+          <strong id="cal-month-label" class="cal-month-label">December 2026</strong>
+          <button type="button" class="btn btn-secondary cal-nav-btn" id="cal-next-month" aria-label="Next month">→</button>
+        </div>
+
+        <div class="cal-weekdays" aria-hidden="true">
+          <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+        </div>
+        <div id="cal-grid" class="cal-grid" role="grid" aria-label="Calendar days"></div>
+
+        <div class="picker-footer">
+          <button type="button" class="btn btn-secondary" id="cal-clear-btn">Clear</button>
+          <div class="picker-footer-right">
+            <button type="button" class="btn btn-secondary" id="cal-today-btn">Today</button>
+            <button type="button" class="btn btn-primary" id="cal-next-clock-btn" hidden>Clock →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- STAGE 2: ANALOG CLOCK -->
+      <section id="picker-stage-clock" class="picker-stage" aria-label="Clock time selection" hidden>
+        <div class="clock-top-bar">
+          <button type="button" class="btn btn-secondary cal-date-pill" id="clock-back-date-btn">← Change Date</button>
+          <span class="badge badge-active" id="clock-date-pill">Dec 15, 2026</span>
+        </div>
+
+        <div class="clock-readout-row" role="group" aria-label="Selected time readout">
+          <div class="clock-digits">
+            <button type="button" class="clock-unit-btn is-active" id="clock-hour-btn" aria-pressed="true">06</button>
+            <span class="clock-colon" aria-hidden="true">:</span>
+            <button type="button" class="clock-unit-btn" id="clock-minute-btn" aria-pressed="false">00</button>
+          </div>
+          <div class="clock-ampm-group" role="group" aria-label="AM or PM">
+            <button type="button" class="clock-ampm-btn" id="clock-am-btn" aria-pressed="false">AM</button>
+            <button type="button" class="clock-ampm-btn is-active" id="clock-pm-btn" aria-pressed="true">PM</button>
+          </div>
+        </div>
+
+        <div class="clock-face-wrap">
+          <div id="clock-face" class="clock-face" role="application" aria-label="Analog clock dial — drag or click hour and minute">
+            <div id="clock-hand" class="clock-hand" aria-hidden="true">
+              <div class="clock-hand-line"></div>
+              <div id="clock-hand-tip" class="clock-hand-tip"></div>
+            </div>
+            <div class="clock-center-dot" aria-hidden="true"></div>
+            <div id="clock-numbers" class="clock-numbers"></div>
+          </div>
+        </div>
+
+        <div class="picker-footer">
+          <button type="button" class="btn btn-secondary" id="clock-clear-btn">Clear</button>
+          <button type="button" class="btn btn-primary" id="clock-confirm-btn">Set Time</button>
+        </div>
+      </section>
+    </div>
   </dialog>
 
   <script defer src="app.js"></script>

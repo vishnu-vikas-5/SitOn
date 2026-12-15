@@ -1622,6 +1622,27 @@
     }
   }
 
+  function setPickerFieldValue(input, isoVal, mode) {
+    input.dataset.value = isoVal || "";
+    if (!isoVal) {
+      input.value = "";
+      return;
+    }
+    if (mode === "datetime") {
+      const [dPart, tPart] = isoVal.split("T");
+      input.value = `${formatDateLabel(dPart)} • ${formatTimeLabel(tPart)}`;
+    } else if (mode === "date") {
+      input.value = formatDateLabel(isoVal);
+    } else {
+      input.value = formatTimeLabel(isoVal);
+    }
+  }
+
+  function getPickerFieldValue(id) {
+    const el = document.getElementById(id);
+    return el?.dataset?.value || el?.value || "";
+  }
+
   function openPlanFormDialog(commitmentToEdit = null) {
     editingCommitmentId = commitmentToEdit ? commitmentToEdit.id : null;
     document.getElementById("plan-form-title").textContent = commitmentToEdit ? "Edit Commitment" : "Add Commitment";
@@ -1629,13 +1650,335 @@
       ? "Changes are logged in the plan timeline"
       : "Saved locally in browser storage";
     document.getElementById("plan-title-input").value = commitmentToEdit ? commitmentToEdit.title : "";
-    document.getElementById("plan-date-input").value = commitmentToEdit?.dateIso || "";
-    document.getElementById("plan-time-input").value = commitmentToEdit?.time24 || "";
+    setPickerFieldValue(document.getElementById("plan-date-input"), commitmentToEdit?.dateIso || "", "date");
+    setPickerFieldValue(document.getElementById("plan-time-input"), commitmentToEdit?.time24 || "", "time");
     document.getElementById("plan-venue-input").value = commitmentToEdit?.venue || "";
     document.getElementById("plan-chat-field").hidden = Boolean(commitmentToEdit);
     const dialog = document.getElementById("plan-form-dialog");
     dialog.removeAttribute("data-closing");
     dialog.showModal();
+  }
+
+  // --- Custom Palette Calendar -> Sequential Analog Clock Picker ---
+  const dtDialog = document.getElementById("datetime-picker-dialog");
+  const pickerState = {
+    targetMode: "datetime", // "datetime" (#msg-timestamp) or "plan" (#plan-date-input / #plan-time-input)
+    stage: "date",          // "date" -> "clock"
+    clockMode: "hour",      // "hour" -> "minute"
+    viewYear: new Date().getFullYear(),
+    viewMonth: new Date().getMonth(), // 0..11
+    selectedDateIso: null,
+    hour12: 6,
+    minute: 0,
+    ampm: "PM",
+    onCommit: null,
+  };
+
+  function getTodayLocalIso() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function getSelectedTime24() {
+    let h24 = pickerState.hour12 % 12;
+    if (pickerState.ampm === "PM") h24 += 12;
+    return `${String(h24).padStart(2, "0")}:${String(pickerState.minute).padStart(2, "0")}`;
+  }
+
+  function openDatetimePicker({ mode, initialDateIso, initialTime24, onCommit }) {
+    const todayIso = getTodayLocalIso();
+    const dateToUse = initialDateIso || "";
+    const baseParts = (dateToUse || todayIso).split("-").map(Number);
+    pickerState.targetMode = mode;
+    pickerState.stage = "date"; // Always start at calendar date first!
+    pickerState.clockMode = "hour";
+    pickerState.viewYear = baseParts[0];
+    pickerState.viewMonth = baseParts[1] - 1;
+    pickerState.selectedDateIso = dateToUse || null;
+    pickerState.onCommit = onCommit;
+
+    if (initialTime24 && /^\d{2}:\d{2}$/.test(initialTime24)) {
+      const [hh, mm] = initialTime24.split(":").map(Number);
+      pickerState.ampm = hh >= 12 ? "PM" : "AM";
+      pickerState.hour12 = hh % 12 === 0 ? 12 : hh % 12;
+      pickerState.minute = mm;
+    } else {
+      const now = new Date();
+      const hh = now.getHours();
+      pickerState.ampm = hh >= 12 ? "PM" : "AM";
+      pickerState.hour12 = hh % 12 === 0 ? 12 : hh % 12;
+      pickerState.minute = Math.floor(now.getMinutes() / 5) * 5;
+    }
+
+    renderDatetimePicker();
+    dtDialog.removeAttribute("data-closing");
+    dtDialog.showModal();
+  }
+
+  function renderDatetimePicker() {
+    const stageDate = document.getElementById("picker-stage-date");
+    const stageClock = document.getElementById("picker-stage-clock");
+    const isDateStage = pickerState.stage === "date";
+    stageDate.hidden = !isDateStage;
+    stageClock.hidden = isDateStage;
+
+    document.getElementById("dt-picker-title").textContent = isDateStage ? "Select Date" : "Select Time";
+    document.getElementById("dt-picker-subtitle").textContent = isDateStage
+      ? "Step 1 of 2 • Choose a date to open the clock"
+      : `Step 2 of 2 • ${pickerState.clockMode === "hour" ? "Pick hour on clock" : "Pick minute on clock"}`;
+
+    if (isDateStage) {
+      renderCalendarGrid();
+    } else {
+      renderClockFace();
+    }
+  }
+
+  function renderCalendarGrid() {
+    const monthDate = new Date(pickerState.viewYear, pickerState.viewMonth, 1);
+    const monthName = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(monthDate);
+    document.getElementById("cal-month-label").textContent = monthName;
+
+    const grid = document.getElementById("cal-grid");
+    grid.replaceChildren();
+    const todayIso = getTodayLocalIso();
+    const firstDow = monthDate.getDay();
+    const gridStart = new Date(pickerState.viewYear, pickerState.viewMonth, 1 - firstDow);
+
+    for (let i = 0; i < 42; i++) {
+      const cellDate = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+      const iso = `${cellDate.getFullYear()}-${String(cellDate.getMonth() + 1).padStart(2, "0")}-${String(cellDate.getDate()).padStart(2, "0")}`;
+      const outside = cellDate.getMonth() !== pickerState.viewMonth;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cal-day";
+      if (outside) btn.classList.add("is-outside");
+      if (iso === todayIso) btn.classList.add("is-today");
+      if (iso === pickerState.selectedDateIso) btn.classList.add("is-selected");
+      btn.textContent = String(cellDate.getDate());
+      btn.setAttribute("aria-label", formatDateLabel(iso));
+      btn.setAttribute("aria-pressed", String(iso === pickerState.selectedDateIso));
+      btn.addEventListener("click", () => {
+        pickerState.selectedDateIso = iso;
+        pickerState.stage = "clock";
+        pickerState.clockMode = "hour";
+        renderDatetimePicker();
+      });
+      grid.append(btn);
+    }
+
+    const nextClockBtn = document.getElementById("cal-next-clock-btn");
+    nextClockBtn.hidden = !pickerState.selectedDateIso;
+  }
+
+  function renderClockFace() {
+    document.getElementById("clock-date-pill").textContent = formatDateLabel(pickerState.selectedDateIso || getTodayLocalIso());
+    const hrBtn = document.getElementById("clock-hour-btn");
+    const minBtn = document.getElementById("clock-minute-btn");
+    hrBtn.textContent = String(pickerState.hour12).padStart(2, "0");
+    minBtn.textContent = String(pickerState.minute).padStart(2, "0");
+    hrBtn.classList.toggle("is-active", pickerState.clockMode === "hour");
+    minBtn.classList.toggle("is-active", pickerState.clockMode === "minute");
+    hrBtn.setAttribute("aria-pressed", String(pickerState.clockMode === "hour"));
+    minBtn.setAttribute("aria-pressed", String(pickerState.clockMode === "minute"));
+
+    const amBtn = document.getElementById("clock-am-btn");
+    const pmBtn = document.getElementById("clock-pm-btn");
+    amBtn.classList.toggle("is-active", pickerState.ampm === "AM");
+    pmBtn.classList.toggle("is-active", pickerState.ampm === "PM");
+    amBtn.setAttribute("aria-pressed", String(pickerState.ampm === "AM"));
+    pmBtn.setAttribute("aria-pressed", String(pickerState.ampm === "PM"));
+
+    const angleDeg =
+      pickerState.clockMode === "hour"
+        ? (pickerState.hour12 % 12) * 30
+        : pickerState.minute * 6;
+    document.getElementById("clock-hand").style.transform = `rotate(${angleDeg}deg)`;
+
+    const container = document.getElementById("clock-numbers");
+    container.replaceChildren();
+    const radius = 94;
+    const center = 126;
+
+    for (let i = 0; i < 12; i++) {
+      const value = pickerState.clockMode === "hour" ? (i === 0 ? 12 : i) : i * 5;
+      const rad = ((i * 30 - 90) * Math.PI) / 180;
+      const x = center + radius * Math.cos(rad);
+      const y = center + radius * Math.sin(rad);
+      const isSelected =
+        pickerState.clockMode === "hour"
+          ? value === pickerState.hour12
+          : value === pickerState.minute;
+      const numBtn = document.createElement("button");
+      numBtn.type = "button";
+      numBtn.className = `clock-num${isSelected ? " is-selected" : ""}`;
+      numBtn.style.left = `${x}px`;
+      numBtn.style.top = `${y}px`;
+      numBtn.textContent = pickerState.clockMode === "hour" ? String(value) : String(value).padStart(2, "0");
+      numBtn.setAttribute(
+        "aria-label",
+        pickerState.clockMode === "hour" ? `${value} o'clock` : `${String(value).padStart(2, "0")} minutes`
+      );
+      numBtn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          if (pickerState.clockMode === "hour") {
+            pickerState.hour12 = value;
+            pickerState.clockMode = "minute";
+          } else {
+            pickerState.minute = value;
+          }
+          renderDatetimePicker();
+        }
+      });
+      container.append(numBtn);
+    }
+  }
+
+  function updateClockFromPointer(clientX, clientY) {
+    const face = document.getElementById("clock-face");
+    const rect = face.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let deg = (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI + 90;
+    if (deg < 0) deg += 360;
+
+    if (pickerState.clockMode === "hour") {
+      let hr = Math.round(deg / 30) % 12;
+      if (hr === 0) hr = 12;
+      pickerState.hour12 = hr;
+    } else {
+      let min = Math.round(deg / 6) % 60;
+      pickerState.minute = min;
+    }
+    renderClockFace();
+  }
+
+  const clockFaceEl = document.getElementById("clock-face");
+  let clockDragging = false;
+  clockFaceEl.addEventListener("pointerdown", (e) => {
+    clockDragging = true;
+    clockFaceEl.setPointerCapture?.(e.pointerId);
+    updateClockFromPointer(e.clientX, e.clientY);
+  });
+  clockFaceEl.addEventListener("pointermove", (e) => {
+    if (!clockDragging) return;
+    updateClockFromPointer(e.clientX, e.clientY);
+  });
+  clockFaceEl.addEventListener("pointerup", (e) => {
+    if (!clockDragging) return;
+    clockDragging = false;
+    updateClockFromPointer(e.clientX, e.clientY);
+    if (pickerState.clockMode === "hour") {
+      pickerState.clockMode = "minute";
+      renderDatetimePicker();
+    }
+  });
+
+  document.getElementById("cal-prev-month").addEventListener("click", () => {
+    pickerState.viewMonth -= 1;
+    if (pickerState.viewMonth < 0) {
+      pickerState.viewMonth = 11;
+      pickerState.viewYear -= 1;
+    }
+    renderCalendarGrid();
+  });
+  document.getElementById("cal-next-month").addEventListener("click", () => {
+    pickerState.viewMonth += 1;
+    if (pickerState.viewMonth > 11) {
+      pickerState.viewMonth = 0;
+      pickerState.viewYear += 1;
+    }
+    renderCalendarGrid();
+  });
+  document.getElementById("cal-today-btn").addEventListener("click", () => {
+    const todayIso = getTodayLocalIso();
+    pickerState.selectedDateIso = todayIso;
+    const [y, m] = todayIso.split("-").map(Number);
+    pickerState.viewYear = y;
+    pickerState.viewMonth = m - 1;
+    pickerState.stage = "clock";
+    pickerState.clockMode = "hour";
+    renderDatetimePicker();
+  });
+  document.getElementById("cal-next-clock-btn").addEventListener("click", () => {
+    if (!pickerState.selectedDateIso) pickerState.selectedDateIso = getTodayLocalIso();
+    pickerState.stage = "clock";
+    pickerState.clockMode = "hour";
+    renderDatetimePicker();
+  });
+  document.getElementById("cal-clear-btn").addEventListener("click", async () => {
+    if (pickerState.onCommit) pickerState.onCommit("", "");
+    await closeTopLayer(dtDialog);
+  });
+  document.getElementById("clock-clear-btn").addEventListener("click", async () => {
+    if (pickerState.onCommit) pickerState.onCommit("", "");
+    await closeTopLayer(dtDialog);
+  });
+  document.getElementById("clock-back-date-btn").addEventListener("click", () => {
+    pickerState.stage = "date";
+    renderDatetimePicker();
+  });
+  document.getElementById("clock-hour-btn").addEventListener("click", () => {
+    pickerState.clockMode = "hour";
+    renderDatetimePicker();
+  });
+  document.getElementById("clock-minute-btn").addEventListener("click", () => {
+    pickerState.clockMode = "minute";
+    renderDatetimePicker();
+  });
+  document.getElementById("clock-am-btn").addEventListener("click", () => {
+    pickerState.ampm = "AM";
+    renderClockFace();
+  });
+  document.getElementById("clock-pm-btn").addEventListener("click", () => {
+    pickerState.ampm = "PM";
+    renderClockFace();
+  });
+  document.getElementById("clock-confirm-btn").addEventListener("click", async () => {
+    const finalDate = pickerState.selectedDateIso || getTodayLocalIso();
+    const finalTime = getSelectedTime24();
+    if (pickerState.onCommit) pickerState.onCommit(finalDate, finalTime);
+    await closeTopLayer(dtDialog);
+  });
+
+  document.getElementById("msg-timestamp").addEventListener("click", () => {
+    const raw = getPickerFieldValue("msg-timestamp");
+    const [d, t] = raw.includes("T") ? raw.split("T") : ["", ""];
+    openDatetimePicker({
+      mode: "datetime",
+      initialDateIso: d,
+      initialTime24: t,
+      onCommit: (dateIso, time24) => {
+        const el = document.getElementById("msg-timestamp");
+        setPickerFieldValue(el, dateIso && time24 ? `${dateIso}T${time24}` : "", "datetime");
+      },
+    });
+  });
+
+  const openPlanDateTimePicker = () => {
+    openDatetimePicker({
+      mode: "plan",
+      initialDateIso: getPickerFieldValue("plan-date-input"),
+      initialTime24: getPickerFieldValue("plan-time-input"),
+      onCommit: (dateIso, time24) => {
+        setPickerFieldValue(document.getElementById("plan-date-input"), dateIso, "date");
+        setPickerFieldValue(document.getElementById("plan-time-input"), time24, "time");
+      },
+    });
+  };
+  document.getElementById("plan-date-input").addEventListener("click", openPlanDateTimePicker);
+  document.getElementById("plan-time-input").addEventListener("click", openPlanDateTimePicker);
+  for (const trigger of document.querySelectorAll(".picker-trigger")) {
+    trigger.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        trigger.click();
+      }
+    });
   }
 
   // --- Event Listeners ---
@@ -1665,8 +2008,8 @@
   document.getElementById("plan-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const title = document.getElementById("plan-title-input").value;
-    const dateIso = document.getElementById("plan-date-input").value;
-    const time24 = document.getElementById("plan-time-input").value;
+    const dateIso = getPickerFieldValue("plan-date-input");
+    const time24 = getPickerFieldValue("plan-time-input");
     const venue = document.getElementById("plan-venue-input").value;
     const chatLabel = document.getElementById("plan-chat-input").value;
     if (editingCommitmentId !== null) {
@@ -1745,8 +2088,11 @@
     const appPackage = document.getElementById("msg-app").value;
     const chatTitle = document.getElementById("msg-chat").value.trim() || "CSE Final Year";
     const sender = document.getElementById("msg-sender").value.trim() || "Friend";
-    const tsRaw = document.getElementById("msg-timestamp").value;
-    const parsedTs = tsRaw ? Date.parse(tsRaw) : NaN;
+    const tsRaw = getPickerFieldValue("msg-timestamp");
+    const tsMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(tsRaw);
+    const parsedTs = tsMatch
+      ? new Date(Number(tsMatch[1]), Number(tsMatch[2]) - 1, Number(tsMatch[3]), Number(tsMatch[4]), Number(tsMatch[5])).getTime()
+      : NaN;
     const timestampMs = Number.isFinite(parsedTs) ? parsedTs : Date.now();
     const textEl = document.getElementById("msg-text");
     const text = textEl.value.trim();
