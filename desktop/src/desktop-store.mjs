@@ -14,6 +14,8 @@ export class DesktopStore {
       watchedFolder: null,
       shortcut: "CommandOrControl+Shift+S",
       experimentalNotificationReader: false, // Off by default (Step 3.0 probe)
+      notificationBundleAllowlist: ["net.whatsapp.WhatsApp"],
+      lastNotificationAppleDate: 0,
       processedFiles: {},
     };
     this.load();

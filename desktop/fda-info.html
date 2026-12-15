@@ -30,6 +30,21 @@
     </dl>
 
     <section class="proof-box">
+      <div class="row-between">
+        <label class="toggle-label" for="exp-reader-toggle">
+          <input type="checkbox" id="exp-reader-toggle" disabled>
+          <span><strong>Enable Experimental Notification Reader</strong></span>
+        </label>
+      </div>
+      <p class="muted" id="exp-toggle-hint">Only available once Step 3.0 probe confirms Full Disk Access and readable WhatsApp preview text.</p>
+      <div class="chip-row" role="group" aria-label="Allowed notification bundle IDs">
+        <label class="toggle-label"><input type="checkbox" class="exp-bundle-cb" value="net.whatsapp.WhatsApp" checked><span>WhatsApp</span></label>
+        <label class="toggle-label"><input type="checkbox" class="exp-bundle-cb" value="ru.keepcoder.Telegram"><span>Telegram</span></label>
+        <label class="toggle-label"><input type="checkbox" class="exp-bundle-cb" value="com.tinyspeck.slackmacgap"><span>Slack</span></label>
+      </div>
+    </section>
+
+    <section class="proof-box">
       <strong>What Full Disk Access Is &amp; Exactly What StillOn Reads</strong>
       <p class="muted">
         macOS isolates the Notification Center database inside a protected container. StillOn never reads iMessage (<code>chat.db</code>) or other apps automatically here, and never scrapes screens. If enabled and permitted, a strictly read-only probe only checks rows from the notification store.

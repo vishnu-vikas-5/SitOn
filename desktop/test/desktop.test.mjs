@@ -15,6 +15,8 @@ import {
 } from "../src/chat-importers.mjs";
 import { FolderWatcher } from "../src/folder-watcher.mjs";
 import { runNotificationStoreProbe } from "../src/notification-probe.mjs";
+import { NotificationReader } from "../src/notification-reader.mjs";
+import { execFileSync } from "node:child_process";
 
 const core = loadSharedCore(resolveWebDir());
 
@@ -311,4 +313,80 @@ test("Part 3 Step 3.0 read-only probe returns structured macOS report safely", (
   assert.equal(typeof probe.fdaGranted, "boolean");
   assert.equal(typeof probe.supported, "boolean");
   assert.ok(Array.isArray(probe.candidatePathsChecked));
+});
+
+test("Part 3 Step 3.1 NotificationReader filters bundles, discards chatter, dedupes SHA-256, and fails safe", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "stillon-ncmock-"));
+  try {
+    const dbPath = path.join(tmpDir, "mock-notif.db");
+    // Build a real SQLite DB matching Apple record/app tables with genuine bplist00 binary plists
+    const setupPy = [
+      "import plistlib, sqlite3, sys",
+      "conn = sqlite3.connect(sys.argv[1])",
+      "conn.execute('CREATE TABLE app (app_id INTEGER PRIMARY KEY, identifier TEXT)')",
+      "conn.execute('CREATE TABLE record (rec_id INTEGER PRIMARY KEY, app_id INTEGER, data BLOB, delivered_date REAL)')",
+      "conn.execute(\"INSERT INTO app VALUES (1, 'net.whatsapp.WhatsApp'), (2, 'com.apple.Notes')\")",
+      "rows = [",
+      "  (1, 1, plistlib.dumps({'req': {'titl': 'CSE Final Year', 'subt': 'Dr. Priya', 'body': 'Review on Friday 10 AM'}}, fmt=plistlib.FMT_BINARY), 818911800.0),",
+      "  (2, 1, plistlib.dumps({'req': {'titl': 'CSE Final Year', 'subt': 'Bob', 'body': 'ok noted thanks'}}, fmt=plistlib.FMT_BINARY), 818911900.0),",
+      "  (3, 2, plistlib.dumps({'req': {'titl': 'Private Note', 'body': 'Review on Friday 10 AM'}}, fmt=plistlib.FMT_BINARY), 818912000.0),",
+      "  (4, 1, plistlib.dumps({'req': {'titl': 'CSE Final Year', 'subt': 'Karthik', 'body': 'Review shifted to Monday'}}, fmt=plistlib.FMT_BINARY), 818912100.0),",
+      "]",
+      "conn.executemany('INSERT INTO record VALUES (?, ?, ?, ?)', rows)",
+      "conn.commit()",
+      "conn.close()",
+    ].join("\n");
+    execFileSync("/usr/bin/python3", ["-c", setupPy, dbPath]);
+
+    const store = new DesktopStore(path.join(tmpDir, "store.json"), core);
+    store.state.allowedChats = ["CSE Final Year"];
+    let lastAppleDate = 0;
+    let failureMsg = null;
+
+    const reader = new NotificationReader({
+      core,
+      getDbPath: () => dbPath,
+      getAllowedBundles: () => ["net.whatsapp.WhatsApp"],
+      getLastSeenAppleDate: () => lastAppleDate,
+      setLastSeenAppleDate: (v) => {
+        lastAppleDate = v;
+      },
+      onScheduleAccepted: (msg) => {
+        core.processIncomingMessageOnState(store.state, msg);
+      },
+      onUnsupportedFailure: (msg) => {
+        failureMsg = msg;
+      },
+    });
+
+    reader.start();
+    const res1 = reader.pollOnce();
+    assert.equal(res1.status, "OK");
+    assert.equal(res1.scanned, 3); // Notes row ignored at SQL level before plist decoding
+    assert.equal(res1.accepted, 2); // Chatter 'ok noted thanks' discarded in memory
+    assert.equal(store.state.commitments.length, 1);
+    assert.equal(store.state.commitments[0].dateIso, "2026-12-21");
+    assert.equal(store.state.commitments[0].status, "CHANGED");
+    assert.equal(store.state.log.length, 0); // Non-schedule never stored or logged
+
+    // Exact same message arriving later (e.g. via paste) dedupes cleanly by SHA-256 fingerprint
+    const tsShiftMs = Math.round((818912100.0 + 978307200) * 1000);
+    const dup = core.processIncomingMessageOnState(store.state, {
+      appPackage: "com.whatsapp",
+      chatTitle: "CSE Final Year",
+      sender: "Karthik",
+      text: "Review shifted to Monday",
+      timestampMs: tsShiftMs,
+    });
+    assert.equal(dup.kind, "DUPLICATE");
+
+    // Corrupt/unsupported schema -> fails safe cleanly, disables reader, emits unsupported message
+    fs.writeFileSync(dbPath, "not-a-sqlite-db");
+    const badRes = reader.pollOnce();
+    assert.equal(badRes.status, "ERROR");
+    assert.equal(reader.enabled, false);
+    assert.ok(failureMsg && failureMsg.includes("Notification reader stopped: unsupported format"));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

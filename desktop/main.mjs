@@ -20,6 +20,7 @@ import { DesktopStore } from "./src/desktop-store.mjs";
 import { ClipboardWatcher, formatOutcomeNotification } from "./src/clipboard-watcher.mjs";
 import { FolderWatcher } from "./src/folder-watcher.mjs";
 import { runNotificationStoreProbe } from "./src/notification-probe.mjs";
+import { NotificationReader } from "./src/notification-reader.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -43,9 +44,11 @@ let clipboardChatWindow = null;
 let fdaWindow = null;
 let clipboardWatcher = null;
 let folderWatcher = null;
+let notificationReader = null;
 let isQuitting = false;
 let shortcutConflictMessage = null;
 let lastProbeSummary = null;
+let notificationReaderError = null;
 
 function notifyUser(title, body) {
   if (!title) return;
@@ -281,9 +284,22 @@ function refreshTrayMenu() {
     "Control+Shift+S",
   ];
 
-  const probeStatusLabel = lastProbeSummary?.supported
-    ? "Probe passed (Polling kept OFF by policy)"
-    : "Not available on this macOS / settings";
+  const probeStatusLabel = notificationReaderError
+    ? notificationReaderError
+    : lastProbeSummary?.supported
+      ? "Probe passed (Requires FDA • Experimental)"
+      : "Not available on this macOS / settings";
+
+  const readerEnabled = Boolean(store.config.experimentalNotificationReader && notificationReader?.enabled);
+  const allowedBundles = store.config.notificationBundleAllowlist || ["net.whatsapp.WhatsApp"];
+  const toggleBundle = (bundleId) => {
+    const set = new Set(store.config.notificationBundleAllowlist || []);
+    if (set.has(bundleId)) set.delete(bundleId);
+    else set.add(bundleId);
+    store.config.notificationBundleAllowlist = [...set];
+    store.save();
+    refreshTrayMenu();
+  };
 
   const template = [
     { label: "Open StillOn", click: () => showMainWindow() },
@@ -330,14 +346,39 @@ function refreshTrayMenu() {
     {
       label: "Experimental",
       submenu: [
+        { label: "Experimental. May stop working after a macOS update. Requires Full Disk Access.", enabled: false },
         {
-          label: "Notification Reader (Off — Disabled)",
+          label: `Notification Reader: ${readerEnabled ? "ON" : "OFF"}`,
           type: "checkbox",
-          checked: false,
-          enabled: false,
+          checked: readerEnabled,
+          enabled: Boolean(lastProbeSummary?.supported),
+          click: (item) => setNotificationReaderEnabled(item.checked),
+        },
+        {
+          label: "Notification App Allowlist",
+          submenu: [
+            {
+              label: "WhatsApp (net.whatsapp.WhatsApp)",
+              type: "checkbox",
+              checked: allowedBundles.includes("net.whatsapp.WhatsApp"),
+              click: () => toggleBundle("net.whatsapp.WhatsApp"),
+            },
+            {
+              label: "Telegram (ru.keepcoder.Telegram)",
+              type: "checkbox",
+              checked: allowedBundles.includes("ru.keepcoder.Telegram"),
+              click: () => toggleBundle("ru.keepcoder.Telegram"),
+            },
+            {
+              label: "Slack (com.tinyspeck.slackmacgap)",
+              type: "checkbox",
+              checked: allowedBundles.includes("com.tinyspeck.slackmacgap"),
+              click: () => toggleBundle("com.tinyspeck.slackmacgap"),
+            },
+          ],
         },
         { label: probeStatusLabel, enabled: false },
-        { label: "Run Step 3.0 Read-Only Probe…", click: () => openFdaProbeWindow() },
+        { label: "View Step 3.0 Probe & FDA Guide…", click: () => openFdaProbeWindow() },
       ],
     },
     { type: "separator" },
@@ -464,6 +505,25 @@ function registerTypedIpcHandlers() {
     return lastProbeSummary;
   });
 
+  ipcMain.handle("stillon:getExperimentalStatus", () => ({
+    enabled: Boolean(store.config.experimentalNotificationReader && notificationReader?.enabled),
+    allowedBundles: store.config.notificationBundleAllowlist || ["net.whatsapp.WhatsApp"],
+    error: notificationReaderError,
+    probe: lastProbeSummary,
+  }));
+
+  ipcMain.handle("stillon:toggleNotificationReader", (_event, enabled) => {
+    return setNotificationReaderEnabled(Boolean(enabled));
+  });
+
+  ipcMain.handle("stillon:setNotificationBundles", (_event, bundles) => {
+    if (!Array.isArray(bundles)) return false;
+    store.config.notificationBundleAllowlist = bundles.map((b) => String(b).trim()).filter(Boolean);
+    store.save();
+    refreshTrayMenu();
+    return true;
+  });
+
   ipcMain.handle("stillon:openSystemSettingsFda", async () => {
     await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles");
   });
@@ -471,6 +531,32 @@ function registerTypedIpcHandlers() {
   ipcMain.handle("stillon:closeFdaWindow", () => {
     fdaWindow?.close();
   });
+}
+
+function setNotificationReaderEnabled(enable) {
+  if (!enable) {
+    notificationReader?.stop();
+    store.config.experimentalNotificationReader = false;
+    store.save();
+    refreshTrayMenu();
+    return false;
+  }
+  lastProbeSummary = runNotificationStoreProbe();
+  if (!lastProbeSummary?.supported) {
+    notificationReader?.stop();
+    store.config.experimentalNotificationReader = false;
+    store.save();
+    refreshTrayMenu();
+    openFdaProbeWindow();
+    return false;
+  }
+  notificationReaderError = null;
+  store.config.experimentalNotificationReader = true;
+  store.save();
+  notificationReader.start();
+  notificationReader.pollOnce();
+  refreshTrayMenu();
+  return true;
 }
 
 app.on("second-instance", () => {
@@ -481,6 +567,7 @@ app.on("before-quit", () => {
   isQuitting = true;
   clipboardWatcher?.stop();
   folderWatcher?.stop();
+  notificationReader?.stop();
   globalShortcut.unregisterAll();
 });
 
@@ -531,6 +618,28 @@ app.whenReady().then(() => {
   });
 
   lastProbeSummary = runNotificationStoreProbe();
+
+  notificationReader = new NotificationReader({
+    core,
+    getDbPath: () => lastProbeSummary?.dbPathFound || null,
+    getAllowedBundles: () => store.config.notificationBundleAllowlist || ["net.whatsapp.WhatsApp"],
+    getLastSeenAppleDate: () => store.config.lastNotificationAppleDate || 0,
+    setLastSeenAppleDate: (val) => {
+      store.config.lastNotificationAppleDate = val;
+      store.save();
+    },
+    onScheduleAccepted: (msg) => {
+      // Only schedules passing extraction & allowlist reach here (non-schedule text already discarded)
+      ingestMessageThroughPipeline(msg, { allowChatIfPrompted: false });
+    },
+    onUnsupportedFailure: (errText) => {
+      notificationReaderError = errText || "Notification reader stopped: unsupported format";
+      store.config.experimentalNotificationReader = false;
+      store.save();
+      refreshTrayMenu();
+      notifyUser("Experimental Notification Reader Stopped", notificationReaderError);
+    },
+  });
 
   const trayIconPath = path.join(__dirname, "assets", "trayTemplate.png");
   const trayIcon = nativeImage.createFromPath(trayIconPath);

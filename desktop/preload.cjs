@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld("StillOnDesktop", {
   saveClipboardChat: (payload) => ipcRenderer.invoke("stillon:saveClipboardChat", payload),
   closeClipboardChat: () => ipcRenderer.invoke("stillon:closeClipboardChat"),
   runNotificationProbe: () => ipcRenderer.invoke("stillon:runNotificationProbe"),
+  getExperimentalStatus: () => ipcRenderer.invoke("stillon:getExperimentalStatus"),
+  toggleNotificationReader: (enabled) => ipcRenderer.invoke("stillon:toggleNotificationReader", Boolean(enabled)),
+  setNotificationBundles: (bundles) => ipcRenderer.invoke("stillon:setNotificationBundles", bundles),
   openSystemSettingsFda: () => ipcRenderer.invoke("stillon:openSystemSettingsFda"),
   closeFdaWindow: () => ipcRenderer.invoke("stillon:closeFdaWindow"),
   onStateUpdated: (callback) => {
