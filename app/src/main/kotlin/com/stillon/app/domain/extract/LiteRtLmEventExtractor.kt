@@ -177,6 +177,52 @@ class LiteRtLmEventExtractor(
     return llmResult ?: fallback.extract(message, existingTitles)
   }
 
+  suspend fun rephraseSummaryIfEnabled(plainSummary: String): String {
+    if (!llmEnabled || engine == null || plainSummary.isBlank()) return plainSummary
+    val rephrased =
+      withContext(dispatcher) {
+        mutex.withLock {
+          val currentEngine = engine ?: return@withLock null
+          var conversation: Conversation? = null
+          var completed = false
+          val replyBuffer = StringBuilder()
+          try {
+            conversation =
+              currentEngine.createConversation(
+                ConversationConfig(
+                  systemInstruction =
+                    Contents.of(
+                      "Rephrase this daily schedule briefing in 1-2 short factual sentences. Do not invent or drop dates, times, or names."
+                    ),
+                  samplerConfig = SamplerConfig(topK = 8, topP = 0.9, temperature = 0.2),
+                )
+              )
+            val finishedWithinTimeout =
+              withTimeoutOrNull(3500L) {
+                conversation.sendMessageAsync(plainSummary).collect { chunk ->
+                  replyBuffer.append(chunk.toString())
+                }
+                true
+              } ?: false
+            if (!finishedWithinTimeout) {
+              conversation.cancelProcess()
+              return@withLock null
+            }
+            completed = true
+            replyBuffer.toString().trim().takeIf { it.isNotBlank() && it.length <= 240 }
+          } catch (_: Exception) {
+            if (!completed) {
+              runCatching { conversation?.cancelProcess() }
+            }
+            null
+          } finally {
+            runCatching { conversation?.close() }
+          }
+        }
+      }
+    return rephrased ?: plainSummary
+  }
+
   private fun buildPrompt(message: IncomingMessage, existingTitles: List<String>): String {
     val zoned = Instant.ofEpochMilli(message.timestampMs).atZone(zoneId)
     val isoDate = zoned.toLocalDate().toString()

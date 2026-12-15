@@ -7,6 +7,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 class StillOnConverters {
   @TypeConverter
@@ -27,7 +29,7 @@ class StillOnConverters {
       MonitoredChatEntity::class,
       ProcessedMessageEntity::class,
     ],
-  version = 1,
+  version = 2,
   exportSchema = true,
 )
 @TypeConverters(StillOnConverters::class)
@@ -35,6 +37,14 @@ abstract class StillOnDatabase : RoomDatabase() {
   abstract fun stillOnDao(): StillOnDao
 
   companion object {
+    val MIGRATION_1_2 =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE commitment_changes ADD COLUMN rawOldValue TEXT")
+          db.execSQL("ALTER TABLE commitment_changes ADD COLUMN rawNewValue TEXT")
+        }
+      }
+
     @Volatile private var instance: StillOnDatabase? = null
 
     fun getInstance(context: Context): StillOnDatabase =
@@ -46,6 +56,7 @@ abstract class StillOnDatabase : RoomDatabase() {
                 StillOnDatabase::class.java,
                 "stillon.db",
               )
+              .addMigrations(MIGRATION_1_2)
               .apply {
                 val isDebug =
                   (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0

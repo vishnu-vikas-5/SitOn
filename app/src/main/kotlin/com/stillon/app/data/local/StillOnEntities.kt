@@ -58,6 +58,8 @@ data class CommitmentChangeEntity(
   val extractorSource: String,
   val confidence: Float,
   val createdAt: Long,
+  val rawOldValue: String? = null,
+  val rawNewValue: String? = null,
 )
 
 @Entity(

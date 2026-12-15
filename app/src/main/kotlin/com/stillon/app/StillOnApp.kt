@@ -8,6 +8,7 @@ import com.stillon.app.data.local.StillOnDatabase
 import com.stillon.app.domain.extract.LiteRtLmEventExtractor
 import com.stillon.app.domain.extract.RuleBasedEventExtractor
 import com.stillon.app.domain.pipeline.CommitmentPipeline
+import com.stillon.app.notifications.ReminderScheduler
 import com.stillon.app.notifications.StillOnNotificationListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,16 +45,33 @@ class StillOnApp : Application() {
     settingsStore = SettingsStore(this)
     ruleBasedExtractor = RuleBasedEventExtractor()
     liteRtLmExtractor = LiteRtLmEventExtractor(context = this, fallback = ruleBasedExtractor)
-    pipeline = CommitmentPipeline(repository = repository, extractor = liteRtLmExtractor)
+    pipeline =
+      CommitmentPipeline(
+        repository = repository,
+        extractor = liteRtLmExtractor,
+        onCommitmentMutated = { commitment ->
+          ReminderScheduler.syncForCommitment(
+            context = this,
+            commitment = commitment,
+            remindersEnabled = settingsStore.settings.value.remindersEnabled,
+          )
+        },
+      )
 
     appScope.launch { repository.ensureDefaultAppsSeeded() }
     StillOnNotificationListener.requestRebindSafely(this)
+    ReminderScheduler.ensureChannel(this)
     appScope.launch {
       settingsStore.settings.collectLatest { settings ->
         liteRtLmExtractor.llmEnabled = settings.useLlmExtractor
         liteRtLmExtractor.configureModelAsync(
           modelPath = settings.modelPath,
           preferGpu = settings.preferGpu,
+        )
+        ReminderScheduler.syncAll(
+          context = this@StillOnApp,
+          commitments = repository.getAllCommitmentsSnapshot(),
+          remindersEnabled = settings.remindersEnabled,
         )
       }
     }

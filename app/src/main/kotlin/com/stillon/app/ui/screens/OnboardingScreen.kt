@@ -1,5 +1,7 @@
 package com.stillon.app.ui.screens
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -60,7 +62,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stillon.app.domain.extract.ModelStatus
+import com.stillon.app.domain.voice.OnDeviceVoiceQueryHelper
 import com.stillon.app.notifications.NotificationAccessHelper
+import com.stillon.app.notifications.ReminderScheduler
 import com.stillon.app.ui.StillOnViewModel
 import com.stillon.app.ui.theme.AccentMint
 import com.stillon.app.ui.theme.AccentMintContainer
@@ -88,8 +92,30 @@ fun OnboardingScreen(
   val modelStatus by viewModel.modelStatus.collectAsStateWithLifecycle()
   val modelBusy by viewModel.modelImportBusy.collectAsStateWithLifecycle()
   val modelError by viewModel.modelError.collectAsStateWithLifecycle()
+  val backupStatus by viewModel.backupStatus.collectAsStateWithLifecycle()
 
   var chatInput by remember { mutableStateOf("") }
+  var hasNotificationPermission by remember {
+    mutableStateOf(ReminderScheduler.hasNotificationPermission(context))
+  }
+  val notificationPermLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { grantedPerm ->
+      hasNotificationPermission = grantedPerm || ReminderScheduler.hasNotificationPermission(context)
+    }
+  val exportBackupLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+      if (uri != null) viewModel.exportBackupToUri(uri)
+    }
+  val importBackupLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) viewModel.importBackupFromUri(uri)
+    }
+  val voiceHelper = remember(context) { OnDeviceVoiceQueryHelper(context) }
+  val offlineSpeechAvailable = remember(voiceHelper) { voiceHelper.isOfflineSpeechAvailable() }
+  val audioPermLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { grantedPerm ->
+      viewModel.setEnableVoiceQuery(grantedPerm && offlineSpeechAvailable)
+    }
 
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
@@ -427,6 +453,159 @@ fun OnboardingScreen(
                 Text("Unload")
               }
             }
+          }
+        }
+      }
+
+      Card(
+        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
+        border = BorderStroke(1.dp, OutlineDark),
+        shape = RoundedCornerShape(16.dp),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            "Local Reminders",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            "Schedules an offline reminder 30 minutes before tracked plans and reschedules automatically when a time or date shifts. Uses POST_NOTIFICATIONS only (no exact-alarm permission required).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text("Enable local reminders", style = MaterialTheme.typography.bodyMedium)
+            Switch(
+              checked = settings.remindersEnabled,
+              onCheckedChange = { enabled ->
+                viewModel.setRemindersEnabled(enabled)
+                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+                  notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              },
+            )
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+            OutlinedButton(
+              onClick = { notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("Allow Post Notifications")
+            }
+          }
+        }
+      }
+
+      Card(
+        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
+        border = BorderStroke(1.dp, OutlineDark),
+        shape = RoundedCornerShape(16.dp),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            "Local Backup (JSON)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            "Export or restore commitments and full change timelines as a local JSON file via Android's document picker.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          if (!backupStatus.isNullOrBlank()) {
+            Text(
+              text = backupStatus.orEmpty(),
+              style = MaterialTheme.typography.labelMedium,
+              color = AccentMint,
+            )
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+              onClick = {
+                viewModel.clearBackupStatus()
+                exportBackupLauncher.launch("stillon-backup.json")
+              },
+              modifier = Modifier.weight(1f),
+            ) {
+              Text("Export JSON")
+            }
+            OutlinedButton(
+              onClick = {
+                viewModel.clearBackupStatus()
+                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+              },
+              modifier = Modifier.weight(1f),
+            ) {
+              Text("Import JSON")
+            }
+          }
+        }
+      }
+
+      Card(
+        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
+        border = BorderStroke(1.dp, OutlineDark),
+        shape = RoundedCornerShape(16.dp),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            "Optional Flags (Off by Default)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+              Text("Offline Voice Query", style = MaterialTheme.typography.bodyMedium)
+              Text(
+                if (offlineSpeechAvailable) {
+                  "On-device SpeechRecognizer available for \"What changed today?\"."
+                } else {
+                  "On-device speech pack unavailable on this device."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = settings.enableVoiceQuery && offlineSpeechAvailable,
+              enabled = offlineSpeechAvailable,
+              onCheckedChange = { enabled ->
+                if (!enabled) {
+                  viewModel.setEnableVoiceQuery(false)
+                } else if (voiceHelper.hasAudioPermission()) {
+                  viewModel.setEnableVoiceQuery(true)
+                } else {
+                  audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+              },
+            )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+              Text("Printed Notice OCR (Disabled)", style = MaterialTheme.typography.bodyMedium)
+              Text(
+                "Bundled ML Kit text-recognition injects android.permission.INTERNET via its merged manifest, so it is excluded to guarantee zero INTERNET permission.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = false,
+              enabled = false,
+              onCheckedChange = {},
+            )
           }
         }
       }

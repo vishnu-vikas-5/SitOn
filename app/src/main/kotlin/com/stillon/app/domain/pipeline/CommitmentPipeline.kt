@@ -32,6 +32,7 @@ class CommitmentPipeline(
   private val repository: StillOnRepository,
   private val extractor: EventExtractor,
   private val clockMs: () -> Long = { System.currentTimeMillis() },
+  private val onCommitmentMutated: (CommitmentEntity) -> Unit = {},
 ) {
 
   suspend fun processIncomingMessage(
@@ -148,6 +149,7 @@ class CommitmentPipeline(
         updatedAt = now,
       )
     val commitmentId = repository.insertCommitment(entity)
+    onCommitmentMutated(entity.copy(id = commitmentId))
     repository.insertChange(
       CommitmentChangeEntity(
         commitmentId = commitmentId,
@@ -294,14 +296,15 @@ class CommitmentPipeline(
 
     val oldSchedule = formatSchedule(target.dateIso, target.time24, target.venue)
     val summary = "$oldSchedule → Cancelled"
-    repository.updateCommitment(
+    val updated =
       target.copy(
         status = CommitmentStatus.CANCELLED,
         changeCount = target.changeCount + 1,
         lastChangedSummary = summary,
         updatedAt = now,
       )
-    )
+    repository.updateCommitment(updated)
+    onCommitmentMutated(updated)
     repository.insertChange(
       CommitmentChangeEntity(
         commitmentId = target.id,
@@ -309,6 +312,8 @@ class CommitmentPipeline(
         fieldChanged = "STATUS",
         oldValue = oldSchedule,
         newValue = "Cancelled",
+        rawOldValue = target.status.name,
+        rawNewValue = CommitmentStatus.CANCELLED.name,
         sourceMessage = message.text,
         sender = message.sender,
         messageTimestamp = message.timestampMs,
@@ -334,14 +339,15 @@ class CommitmentPipeline(
       )
     if (review.proposedAction == ExtractionAction.CANCELLED.name) {
       val oldSchedule = formatSchedule(target.dateIso, target.time24, target.venue)
-      repository.updateCommitment(
+      val updated =
         target.copy(
           status = CommitmentStatus.CANCELLED,
           changeCount = target.changeCount + 1,
           lastChangedSummary = "$oldSchedule → Cancelled",
           updatedAt = now,
         )
-      )
+      repository.updateCommitment(updated)
+      onCommitmentMutated(updated)
       repository.insertChange(
         CommitmentChangeEntity(
           commitmentId = target.id,
@@ -349,6 +355,8 @@ class CommitmentPipeline(
           fieldChanged = "STATUS",
           oldValue = oldSchedule,
           newValue = "Cancelled",
+          rawOldValue = target.status.name,
+          rawNewValue = CommitmentStatus.CANCELLED.name,
           sourceMessage = review.sourceMessage,
           sender = review.sender,
           messageTimestamp = review.messageTimestamp,
@@ -400,6 +408,7 @@ class CommitmentPipeline(
         updatedAt = now,
       )
     val id = repository.insertCommitment(entity)
+    onCommitmentMutated(entity.copy(id = id))
     repository.insertChange(
       CommitmentChangeEntity(
         commitmentId = id,
@@ -447,6 +456,8 @@ class CommitmentPipeline(
           fieldChanged = "DATE",
           oldValue = oldLabel,
           newValue = newLabel,
+          rawOldValue = target.dateIso,
+          rawNewValue = extraction.dateIso,
           sourceMessage = message.text,
           sender = message.sender,
           messageTimestamp = message.timestampMs,
@@ -467,6 +478,8 @@ class CommitmentPipeline(
           fieldChanged = "TIME",
           oldValue = oldLabel,
           newValue = newLabel,
+          rawOldValue = target.time24,
+          rawNewValue = extraction.time24,
           sourceMessage = message.text,
           sender = message.sender,
           messageTimestamp = message.timestampMs,
@@ -487,6 +500,8 @@ class CommitmentPipeline(
           fieldChanged = "VENUE",
           oldValue = oldLabel,
           newValue = newLabel,
+          rawOldValue = target.venue,
+          rawNewValue = extraction.venue,
           sourceMessage = message.text,
           sender = message.sender,
           messageTimestamp = message.timestampMs,
@@ -512,6 +527,8 @@ class CommitmentPipeline(
           fieldChanged = if (target.status == CommitmentStatus.CANCELLED) "STATUS" else "SCHEDULE",
           oldValue = oldSchedule,
           newValue = newSchedule,
+          rawOldValue = target.status.name,
+          rawNewValue = CommitmentStatus.CHANGED.name,
           sourceMessage = message.text,
           sender = message.sender,
           messageTimestamp = message.timestampMs,
@@ -522,7 +539,7 @@ class CommitmentPipeline(
     }
 
     val summary = diffLabels.joinToString(" • ")
-    repository.updateCommitment(
+    val updated =
       target.copy(
         dateIso = newDate,
         time24 = newTime,
@@ -532,9 +549,236 @@ class CommitmentPipeline(
         lastChangedSummary = summary,
         updatedAt = now,
       )
-    )
+    repository.updateCommitment(updated)
+    onCommitmentMutated(updated)
     changesToInsert.forEach { repository.insertChange(it) }
     return summary
+  }
+
+  suspend fun createManualCommitment(
+    title: String,
+    dateIso: String?,
+    time24: String?,
+    venue: String?,
+    chatLabel: String = "Personal",
+    appPackage: String = "com.stillon.manual",
+  ): Long {
+    val cleanTitle = title.trim().ifBlank { "New Plan" }
+    val cleanChat = chatLabel.trim().ifBlank { "Personal" }
+    val cleanVenue = venue?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanDate = dateIso?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanTime = time24?.trim()?.takeIf { it.isNotEmpty() }
+    val now = clockMs()
+    val entity =
+      CommitmentEntity(
+        title = cleanTitle,
+        normalizedTitle = normalizeTitle(cleanTitle),
+        dateIso = cleanDate,
+        time24 = cleanTime,
+        venue = cleanVenue,
+        chatKey = RoomStillOnRepository.buildChatKey(appPackage, cleanChat),
+        chatLabel = cleanChat,
+        appPackage = appPackage,
+        status = CommitmentStatus.ACTIVE,
+        changeCount = 0,
+        lastChangedSummary = null,
+        createdAt = now,
+        updatedAt = now,
+      )
+    val id = repository.insertCommitment(entity)
+    onCommitmentMutated(entity.copy(id = id))
+    repository.insertChange(
+      CommitmentChangeEntity(
+        commitmentId = id,
+        action = ExtractionAction.NEW.name,
+        fieldChanged = "CREATED",
+        oldValue = null,
+        newValue = formatSchedule(cleanDate, cleanTime, cleanVenue),
+        sourceMessage = "Added manually",
+        sender = "You",
+        messageTimestamp = now,
+        extractorSource = "USER",
+        confidence = 1.0f,
+        createdAt = now,
+      )
+    )
+    return id
+  }
+
+  suspend fun editCommitment(
+    commitmentId: Long,
+    newTitle: String,
+    newDateIso: String?,
+    newTime24: String?,
+    newVenue: String?,
+  ): Boolean {
+    val target = repository.getCommitmentById(commitmentId) ?: return false
+    val cleanTitle = newTitle.trim().ifBlank { target.title }
+    val cleanDate = newDateIso?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanTime = newTime24?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanVenue = newVenue?.trim()?.takeIf { it.isNotEmpty() }
+    val now = clockMs()
+
+    val diffs = mutableListOf<String>()
+    val entries = mutableListOf<CommitmentChangeEntity>()
+
+    if (cleanTitle != target.title) {
+      diffs += "${target.title} → $cleanTitle"
+      entries +=
+        CommitmentChangeEntity(
+          commitmentId = target.id,
+          action = "EDITED",
+          fieldChanged = "TITLE",
+          oldValue = target.title,
+          newValue = cleanTitle,
+          rawOldValue = target.title,
+          rawNewValue = cleanTitle,
+          sourceMessage = "Edited by user",
+          sender = "You",
+          messageTimestamp = now,
+          extractorSource = "USER",
+          confidence = 1.0f,
+          createdAt = now,
+        )
+    }
+    if (cleanDate != target.dateIso) {
+      val oldL = formatDateLabel(target.dateIso)
+      val newL = formatDateLabel(cleanDate)
+      diffs += "$oldL → $newL"
+      entries +=
+        CommitmentChangeEntity(
+          commitmentId = target.id,
+          action = "EDITED",
+          fieldChanged = "DATE",
+          oldValue = oldL,
+          newValue = newL,
+          rawOldValue = target.dateIso,
+          rawNewValue = cleanDate,
+          sourceMessage = "Edited by user",
+          sender = "You",
+          messageTimestamp = now,
+          extractorSource = "USER",
+          confidence = 1.0f,
+          createdAt = now,
+        )
+    }
+    if (cleanTime != target.time24) {
+      val oldL = formatTimeLabel(target.time24)
+      val newL = formatTimeLabel(cleanTime)
+      diffs += "$oldL → $newL"
+      entries +=
+        CommitmentChangeEntity(
+          commitmentId = target.id,
+          action = "EDITED",
+          fieldChanged = "TIME",
+          oldValue = oldL,
+          newValue = newL,
+          rawOldValue = target.time24,
+          rawNewValue = cleanTime,
+          sourceMessage = "Edited by user",
+          sender = "You",
+          messageTimestamp = now,
+          extractorSource = "USER",
+          confidence = 1.0f,
+          createdAt = now,
+        )
+    }
+    if (cleanVenue != target.venue) {
+      val oldL = target.venue ?: "Unset"
+      val newL = cleanVenue ?: "Unset"
+      diffs += "$oldL → $newL"
+      entries +=
+        CommitmentChangeEntity(
+          commitmentId = target.id,
+          action = "EDITED",
+          fieldChanged = "VENUE",
+          oldValue = oldL,
+          newValue = newL,
+          rawOldValue = target.venue,
+          rawNewValue = cleanVenue,
+          sourceMessage = "Edited by user",
+          sender = "You",
+          messageTimestamp = now,
+          extractorSource = "USER",
+          confidence = 1.0f,
+          createdAt = now,
+        )
+    }
+    if (entries.isEmpty()) return false
+
+    val summary = diffs.joinToString(" • ")
+    val updated =
+      target.copy(
+        title = cleanTitle,
+        normalizedTitle = normalizeTitle(cleanTitle),
+        dateIso = cleanDate,
+        time24 = cleanTime,
+        venue = cleanVenue,
+        status = CommitmentStatus.CHANGED,
+        changeCount = target.changeCount + 1,
+        lastChangedSummary = summary,
+        updatedAt = now,
+      )
+    repository.updateCommitment(updated)
+    onCommitmentMutated(updated)
+    entries.forEach { repository.insertChange(it) }
+    return true
+  }
+
+  suspend fun revertChange(commitmentId: Long, changeId: Long): Boolean {
+    val target = repository.getCommitmentById(commitmentId) ?: return false
+    val change = repository.getChangeById(changeId) ?: return false
+    if (change.commitmentId != commitmentId || change.action == "NEW" || change.action == "REVERTED") {
+      return false
+    }
+    val now = clockMs()
+    var updated = target
+    when (change.fieldChanged) {
+      "DATE" -> updated = target.copy(dateIso = change.rawOldValue)
+      "TIME" -> updated = target.copy(time24 = change.rawOldValue)
+      "VENUE" -> updated = target.copy(venue = change.rawOldValue)
+      "TITLE" -> {
+        val restoredTitle = change.rawOldValue ?: change.oldValue ?: target.title
+        updated = target.copy(title = restoredTitle, normalizedTitle = normalizeTitle(restoredTitle))
+      }
+      "STATUS" -> {
+        val restoredStatus =
+          runCatching { CommitmentStatus.valueOf(change.rawOldValue ?: "ACTIVE") }
+            .getOrDefault(CommitmentStatus.ACTIVE)
+        updated = target.copy(status = restoredStatus)
+      }
+      else -> return false
+    }
+
+    val summary =
+      "Reverted ${change.fieldChanged.lowercase(Locale.ROOT)}: ${change.newValue ?: ""} → ${change.oldValue ?: ""}"
+    val finalUpdated =
+      updated.copy(
+        status = if (updated.status == CommitmentStatus.CANCELLED) CommitmentStatus.CANCELLED else CommitmentStatus.CHANGED,
+        changeCount = target.changeCount + 1,
+        lastChangedSummary = summary,
+        updatedAt = now,
+      )
+    repository.updateCommitment(finalUpdated)
+    onCommitmentMutated(finalUpdated)
+    repository.insertChange(
+      CommitmentChangeEntity(
+        commitmentId = target.id,
+        action = "REVERTED",
+        fieldChanged = change.fieldChanged,
+        oldValue = change.newValue,
+        newValue = change.oldValue,
+        rawOldValue = change.rawNewValue,
+        rawNewValue = change.rawOldValue,
+        sourceMessage = "Reverted by user",
+        sender = "You",
+        messageTimestamp = now,
+        extractorSource = "USER",
+        confidence = 1.0f,
+        createdAt = now,
+      )
+    )
+    return true
   }
 
   private suspend fun queueReview(

@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.stillon.app.StillOnApp
+import com.stillon.app.data.StillOnBackupCodec
 import com.stillon.app.data.local.CommitmentEntity
 import com.stillon.app.data.local.CommitmentWithHistory
 import com.stillon.app.data.local.MonitoredAppEntity
@@ -16,14 +17,20 @@ import com.stillon.app.data.local.StillOnSettings
 import com.stillon.app.domain.extract.IncomingMessage
 import com.stillon.app.domain.extract.ModelStatus
 import com.stillon.app.domain.pipeline.PipelineOutcome
+import com.stillon.app.domain.summary.TodaySummary
+import com.stillon.app.domain.summary.TodaySummaryBuilder
 import com.stillon.app.notifications.NotificationAccessHelper
+import com.stillon.app.notifications.ReminderScheduler
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,6 +90,50 @@ class StillOnViewModel(application: Application) : AndroidViewModel(application)
   private val _modelError = MutableStateFlow<String?>(null)
   val modelError: StateFlow<String?> = _modelError.asStateFlow()
 
+  private val _backupStatus = MutableStateFlow<String?>(null)
+  val backupStatus: StateFlow<String?> = _backupStatus.asStateFlow()
+
+  private val startOfTodayMs: Long =
+    LocalDate.now(ZoneId.systemDefault()).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+  val todaySummary: StateFlow<TodaySummary> =
+    combine(
+        commitments,
+        repository.observeChangesSince(startOfTodayMs),
+        openReviewCount,
+      ) { items, changes, reviewsCount ->
+        TodaySummaryBuilder.build(
+          commitments = items,
+          recentChanges = changes,
+          pendingReviewCount = reviewsCount,
+        )
+      }
+      .stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        TodaySummaryBuilder.build(emptyList(), emptyList(), 0),
+      )
+
+  private val _aiSummaryText = MutableStateFlow<String?>(null)
+  val aiSummaryText: StateFlow<String?> = _aiSummaryText.asStateFlow()
+
+  init {
+    viewModelScope.launch {
+      combine(todaySummary, settings, modelStatus) { summary, currentSettings, status ->
+          Triple(summary, currentSettings.useLlmExtractor, status is ModelStatus.Ready)
+        }
+        .collect { (summary, useLlm, ready) ->
+          if (useLlm && ready && (summary.changedCount > 0 || summary.upcomingTodayCount > 0)) {
+            val plain = summary.asSpokenOrPlainText()
+            val rephrased = app.liteRtLmExtractor.rephraseSummaryIfEnabled(plain)
+            _aiSummaryText.value = rephrased.takeIf { it != plain }
+          } else {
+            _aiSummaryText.value = null
+          }
+        }
+    }
+  }
+
   fun refreshNotificationAccess() {
     _notificationAccessGranted.value =
       NotificationAccessHelper.isNotificationAccessEnabled(getApplication())
@@ -117,6 +168,124 @@ class StillOnViewModel(application: Application) : AndroidViewModel(application)
 
   fun setUseLlmExtractor(enabled: Boolean) {
     settingsStore.setUseLlmExtractor(enabled)
+  }
+
+  fun setRemindersEnabled(enabled: Boolean) {
+    settingsStore.setRemindersEnabled(enabled)
+  }
+
+  fun setEnableVoiceQuery(enabled: Boolean) {
+    settingsStore.setEnableVoiceQuery(enabled)
+  }
+
+  fun setEnableNoticeOcr(enabled: Boolean) {
+    settingsStore.setEnableNoticeOcr(enabled)
+  }
+
+  fun clearBackupStatus() {
+    _backupStatus.value = null
+  }
+
+  fun createManualCommitment(
+    title: String,
+    dateIso: String?,
+    time24: String?,
+    venue: String?,
+    chatLabel: String = "Personal",
+  ) {
+    viewModelScope.launch {
+      pipeline.createManualCommitment(
+        title = title,
+        dateIso = dateIso,
+        time24 = time24,
+        venue = venue,
+        chatLabel = chatLabel,
+      )
+    }
+  }
+
+  fun editCommitment(
+    commitmentId: Long,
+    title: String,
+    dateIso: String?,
+    time24: String?,
+    venue: String?,
+  ) {
+    viewModelScope.launch {
+      pipeline.editCommitment(commitmentId, title, dateIso, time24, venue)
+    }
+  }
+
+  fun revertChange(commitmentId: Long, changeId: Long) {
+    viewModelScope.launch {
+      pipeline.revertChange(commitmentId, changeId)
+    }
+  }
+
+  fun ingestSharedText(
+    sharedText: String,
+    chatLabel: String,
+    sender: String = "Shared",
+    onResult: (PipelineOutcome) -> Unit = {},
+  ) {
+    viewModelScope.launch {
+      val cleanChat = chatLabel.trim().ifBlank { "Shared Chat" }
+      val outcome =
+        pipeline.processIncomingMessage(
+          IncomingMessage(
+            appPackage = "com.stillon.shared",
+            chatTitle = cleanChat,
+            sender = sender,
+            text = sharedText.trim(),
+            timestampMs = System.currentTimeMillis(),
+          ),
+          bypassDeduplication = false,
+        )
+      onResult(outcome)
+    }
+  }
+
+  fun exportBackupToUri(uri: Uri) {
+    viewModelScope.launch {
+      _backupStatus.value = "Exporting JSON backup..."
+      val message =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val allCommitments = repository.getAllCommitmentsSnapshot()
+            val allChanges = repository.getAllChangesSnapshot()
+            val payloadJson = StillOnBackupCodec.exportJson(allCommitments, allChanges)
+            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { stream ->
+              stream.write(payloadJson.toByteArray(Charsets.UTF_8))
+            } ?: error("Could not open destination file for writing.")
+            "Exported ${allCommitments.size} commitments & ${allChanges.size} timeline entries."
+          }.getOrElse { err -> "Export failed: ${err.message ?: "unknown error"}" }
+        }
+      _backupStatus.value = message
+    }
+  }
+
+  fun importBackupFromUri(uri: Uri) {
+    viewModelScope.launch {
+      _backupStatus.value = "Importing JSON backup..."
+      val message =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val raw =
+              getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+                stream.bufferedReader(Charsets.UTF_8).readText()
+              } ?: error("Could not read selected backup file.")
+            val payload = StillOnBackupCodec.parseBackupJson(raw).getOrThrow()
+            val restored = repository.replaceAllFromBackup(payload)
+            ReminderScheduler.syncAll(
+              context = getApplication(),
+              commitments = restored,
+              remindersEnabled = settings.value.remindersEnabled,
+            )
+            "Imported ${restored.size} commitments from local backup."
+          }.getOrElse { err -> "Import failed: ${err.message ?: "invalid backup JSON"}" }
+        }
+      _backupStatus.value = message
+    }
   }
 
   fun completeOnboarding() {

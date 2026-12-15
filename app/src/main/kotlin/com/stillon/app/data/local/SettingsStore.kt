@@ -11,6 +11,9 @@ data class StillOnSettings(
   val modelPath: String? = null,
   val preferGpu: Boolean = false,
   val useLlmExtractor: Boolean = false,
+  val remindersEnabled: Boolean = true,
+  val enableVoiceQuery: Boolean = false,
+  val enableNoticeOcr: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -27,6 +30,9 @@ class SettingsStore(context: Context) {
       modelPath = prefs.getString(KEY_MODEL_PATH, null),
       preferGpu = prefs.getBoolean(KEY_PREFER_GPU, false),
       useLlmExtractor = prefs.getBoolean(KEY_USE_LLM_EXTRACTOR, false),
+      remindersEnabled = prefs.getBoolean(KEY_REMINDERS_ENABLED, true),
+      enableVoiceQuery = prefs.getBoolean(KEY_ENABLE_VOICE_QUERY, false),
+      enableNoticeOcr = prefs.getBoolean(KEY_ENABLE_NOTICE_OCR, false),
     )
 
   fun setOnboardingCompleted(completed: Boolean) {
@@ -54,11 +60,29 @@ class SettingsStore(context: Context) {
     _settings.value = readSettings()
   }
 
+  fun setRemindersEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_REMINDERS_ENABLED, enabled).apply()
+    _settings.value = readSettings()
+  }
+
+  fun setEnableVoiceQuery(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_ENABLE_VOICE_QUERY, enabled).apply()
+    _settings.value = readSettings()
+  }
+
+  fun setEnableNoticeOcr(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_ENABLE_NOTICE_OCR, enabled).apply()
+    _settings.value = readSettings()
+  }
+
   companion object {
     private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
     private const val KEY_FILTER_CHATS_STRICTLY = "filter_chats_strictly"
     private const val KEY_MODEL_PATH = "model_path"
     private const val KEY_PREFER_GPU = "prefer_gpu"
     private const val KEY_USE_LLM_EXTRACTOR = "use_llm_extractor"
+    private const val KEY_REMINDERS_ENABLED = "reminders_enabled"
+    private const val KEY_ENABLE_VOICE_QUERY = "enable_voice_query"
+    private const val KEY_ENABLE_NOTICE_OCR = "enable_notice_ocr"
   }
 }

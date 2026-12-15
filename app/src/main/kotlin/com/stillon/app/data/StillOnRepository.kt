@@ -29,6 +29,14 @@ interface StillOnRepository {
 
   suspend fun getCommitmentById(id: Long): CommitmentEntity?
 
+  suspend fun getAllCommitmentsSnapshot(): List<CommitmentEntity>
+
+  suspend fun getChangeById(id: Long): CommitmentChangeEntity?
+
+  suspend fun getAllChangesSnapshot(): List<CommitmentChangeEntity>
+
+  fun observeChangesSince(sinceEpochMs: Long): Flow<List<CommitmentChangeEntity>>
+
   suspend fun getChangesSince(sinceEpochMs: Long): List<CommitmentChangeEntity>
 
   suspend fun insertCommitment(commitment: CommitmentEntity): Long
@@ -54,6 +62,8 @@ interface StillOnRepository {
   suspend fun removeMonitoredChat(chatKey: String)
 
   suspend fun clearDemoData()
+
+  suspend fun replaceAllFromBackup(payload: StillOnBackupPayload): List<CommitmentEntity>
 }
 
 class RoomStillOnRepository(private val dao: StillOnDao) : StillOnRepository {
@@ -79,6 +89,17 @@ class RoomStillOnRepository(private val dao: StillOnDao) : StillOnRepository {
     dao.getCommitmentsForChat(chatKey)
 
   override suspend fun getCommitmentById(id: Long): CommitmentEntity? = dao.getCommitmentById(id)
+
+  override suspend fun getAllCommitmentsSnapshot(): List<CommitmentEntity> =
+    dao.getAllCommitmentsSnapshot()
+
+  override suspend fun getChangeById(id: Long): CommitmentChangeEntity? = dao.getChangeById(id)
+
+  override suspend fun getAllChangesSnapshot(): List<CommitmentChangeEntity> =
+    dao.getAllChangesSnapshot()
+
+  override fun observeChangesSince(sinceEpochMs: Long): Flow<List<CommitmentChangeEntity>> =
+    dao.observeChangesSince(sinceEpochMs)
 
   override suspend fun getChangesSince(sinceEpochMs: Long): List<CommitmentChangeEntity> =
     dao.getChangesSince(sinceEpochMs)
@@ -155,6 +176,9 @@ class RoomStillOnRepository(private val dao: StillOnDao) : StillOnRepository {
     dao.clearCommitments()
     dao.clearProcessedMessages()
   }
+
+  override suspend fun replaceAllFromBackup(payload: StillOnBackupPayload): List<CommitmentEntity> =
+    dao.replaceAllFromBackup(payload.commitments, payload.changes)
 
   companion object {
     val DEFAULT_MONITORED_APPS =

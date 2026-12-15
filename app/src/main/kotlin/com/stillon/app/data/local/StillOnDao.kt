@@ -8,6 +8,9 @@ import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Update
+import com.stillon.app.data.BackupChange
+import com.stillon.app.data.BackupCommitment
+import com.stillon.app.data.StillOnBackupCodec
 import kotlinx.coroutines.flow.Flow
 
 data class CommitmentWithHistory(
@@ -44,6 +47,18 @@ interface StillOnDao {
 
   @Query("SELECT * FROM commitments WHERE id = :id")
   suspend fun getCommitmentById(id: Long): CommitmentEntity?
+
+  @Query("SELECT * FROM commitments ORDER BY createdAt ASC")
+  suspend fun getAllCommitmentsSnapshot(): List<CommitmentEntity>
+
+  @Query("SELECT * FROM commitment_changes WHERE id = :id")
+  suspend fun getChangeById(id: Long): CommitmentChangeEntity?
+
+  @Query("SELECT * FROM commitment_changes ORDER BY createdAt ASC")
+  suspend fun getAllChangesSnapshot(): List<CommitmentChangeEntity>
+
+  @Query("SELECT * FROM commitment_changes WHERE createdAt >= :sinceEpochMs ORDER BY createdAt DESC")
+  fun observeChangesSince(sinceEpochMs: Long): Flow<List<CommitmentChangeEntity>>
 
   @Query("SELECT * FROM commitment_changes WHERE messageTimestamp >= :sinceEpochMs ORDER BY createdAt DESC")
   suspend fun getChangesSince(sinceEpochMs: Long): List<CommitmentChangeEntity>
@@ -110,4 +125,27 @@ interface StillOnDao {
 
   @Query("DELETE FROM processed_messages")
   suspend fun clearProcessedMessages()
+
+  @Transaction
+  suspend fun replaceAllFromBackup(
+    commitments: List<BackupCommitment>,
+    changes: List<BackupChange>,
+  ): List<CommitmentEntity> {
+    clearPendingReviews()
+    clearCommitments()
+    clearProcessedMessages()
+    val idMap = HashMap<Long, Long>(commitments.size)
+    val inserted = ArrayList<CommitmentEntity>(commitments.size)
+    for (item in commitments) {
+      val entity = StillOnBackupCodec.toEntities(item)
+      val newId = insertCommitment(entity)
+      idMap[item.id] = newId
+      inserted += entity.copy(id = newId)
+    }
+    for (change in changes) {
+      val mappedCommitmentId = idMap[change.commitmentId] ?: continue
+      insertChange(StillOnBackupCodec.toChangeEntity(change, mappedCommitmentId))
+    }
+    return inserted
+  }
 }

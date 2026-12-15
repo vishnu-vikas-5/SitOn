@@ -53,8 +53,24 @@
             <button type="button" class="filter-chip" data-filter="CHANGED" aria-pressed="false">Changed</button>
             <button type="button" class="filter-chip" data-filter="ACTIVE" aria-pressed="false">On Track</button>
             <button type="button" class="filter-chip" data-filter="CANCELLED" aria-pressed="false">Cancelled</button>
+            <button type="button" class="btn btn-primary" id="open-add-plan-btn">+ Add Plan</button>
           </div>
         </div>
+
+        <div id="reminder-banner" class="alert-banner" hidden>
+          <div>
+            <strong id="reminder-banner-title">Upcoming Reminder</strong>
+            <p class="muted" id="reminder-banner-sub"></p>
+          </div>
+        </div>
+
+        <section id="what-changed-card" class="panel summary-card" aria-labelledby="what-changed-heading">
+          <div class="row-between">
+            <h3 id="what-changed-heading">What changed today?</h3>
+          </div>
+          <p id="what-changed-headline" class="summary-headline">Nothing tracked yet.</p>
+          <p id="what-changed-details" class="muted" hidden></p>
+        </section>
 
         <div id="review-banner" class="alert-banner" hidden>
           <div>
@@ -119,6 +135,17 @@
               <button type="submit" class="btn btn-primary">+ Add</button>
             </form>
             <ul id="chat-allowlist" class="allowlist"></ul>
+          </article>
+
+          <article class="panel">
+            <h3>Local Backup (JSON)</h3>
+            <p class="muted">Export or restore commitments and change history as a local JSON file. Nothing leaves your browser.</p>
+            <div class="review-actions">
+              <button type="button" class="btn btn-primary" id="export-json-btn">Export JSON</button>
+              <label for="import-json-input" class="btn btn-secondary file-btn">Import JSON</label>
+              <input id="import-json-input" type="file" accept=".json,application/json" hidden>
+            </div>
+            <p class="muted" id="backup-status" role="status" aria-live="polite" hidden></p>
           </article>
         </div>
       </div>
@@ -207,15 +234,57 @@
         <h1 id="detail-title">Plan Timeline</h1>
         <p class="muted" id="detail-subtitle"></p>
       </div>
-      <form method="dialog">
-        <button type="submit" class="btn btn-secondary" autofocus aria-label="Close timeline">Close</button>
-      </form>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" id="detail-edit-btn">Edit</button>
+        <form method="dialog">
+          <button type="submit" class="btn btn-secondary" autofocus aria-label="Close timeline">Close</button>
+        </form>
+      </div>
     </div>
     <div class="dialog-body">
       <div id="detail-current-card" class="detail-summary"></div>
       <h2 class="timeline-heading">Change History &amp; Source Proof</h2>
       <ol id="detail-timeline" class="timeline-list"></ol>
     </div>
+  </dialog>
+
+  <dialog id="plan-form-dialog" closedby="any" aria-labelledby="plan-form-title">
+    <div class="dialog-header">
+      <div>
+        <h1 id="plan-form-title">Add Commitment</h1>
+        <p class="muted" id="plan-form-subtitle">Saved locally in browser storage</p>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn btn-secondary" aria-label="Cancel plan form">Cancel</button>
+      </form>
+    </div>
+    <form id="plan-form" class="dialog-body message-form">
+      <div class="field">
+        <label for="plan-title-input">Title</label>
+        <input id="plan-title-input" name="title" type="text" placeholder="e.g. Project Review" required>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="plan-date-input">Date (YYYY-MM-DD)</label>
+          <input id="plan-date-input" name="date" type="date">
+        </div>
+        <div class="field">
+          <label for="plan-time-input">Time (24h)</label>
+          <input id="plan-time-input" name="time" type="time">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="plan-venue-input">Venue (optional)</label>
+          <input id="plan-venue-input" name="venue" type="text" placeholder="e.g. Lab 3">
+        </div>
+        <div class="field" id="plan-chat-field">
+          <label for="plan-chat-input">Chat / label</label>
+          <input id="plan-chat-input" name="chat" type="text" value="Personal">
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary full-width" id="plan-form-submit">Save Plan</button>
+    </form>
   </dialog>
 
   <script defer src="app.js"></script>

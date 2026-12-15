@@ -1,6 +1,8 @@
 package com.stillon.app.domain
 
 import com.stillon.app.data.RoomStillOnRepository
+import com.stillon.app.data.StillOnBackupCodec
+import com.stillon.app.data.StillOnBackupPayload
 import com.stillon.app.data.StillOnRepository
 import com.stillon.app.data.local.CommitmentChangeEntity
 import com.stillon.app.data.local.CommitmentEntity
@@ -17,6 +19,7 @@ import com.stillon.app.domain.extract.IncomingMessage
 import com.stillon.app.domain.extract.RuleBasedEventExtractor
 import com.stillon.app.domain.pipeline.CommitmentPipeline
 import com.stillon.app.domain.pipeline.PipelineOutcome
+import com.stillon.app.domain.summary.TodaySummaryBuilder
 import com.stillon.app.notifications.StillOnNotificationListener
 import java.io.File
 import java.time.ZoneId
@@ -366,6 +369,134 @@ class EventExtractorAndPipelineTest {
     assertEquals(sharedCases.size, rulePassed)
     assertEquals(sharedCases.size, fallbackPassed)
   }
+
+  @Test
+  fun pipeline_manualAddEditAndRevertPreservesTimelineHistory() = runTest {
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+
+    val id =
+      pipeline.createManualCommitment(
+        title = "Design Review",
+        dateIso = "2026-03-16",
+        time24 = "10:00",
+        venue = "Room 101",
+      )
+    val initial = repo.getCommitmentById(id)!!
+    assertEquals("Design Review", initial.title)
+    assertEquals(CommitmentStatus.ACTIVE, initial.status)
+
+    val edited =
+      pipeline.editCommitment(
+        commitmentId = id,
+        newTitle = "Final Design Review",
+        newDateIso = "2026-03-18",
+        newTime24 = "15:30",
+        newVenue = "Auditorium",
+      )
+    assertTrue(edited)
+    val afterEdit = repo.getCommitmentById(id)!!
+    assertEquals("Final Design Review", afterEdit.title)
+    assertEquals("2026-03-18", afterEdit.dateIso)
+    assertEquals("15:30", afterEdit.time24)
+    assertEquals("Auditorium", afterEdit.venue)
+    assertEquals(CommitmentStatus.CHANGED, afterEdit.status)
+
+    val dateChange =
+      repo.historyFor(id).first { it.action == "EDITED" && it.fieldChanged == "DATE" }
+    val reverted = pipeline.revertChange(id, dateChange.id)
+    assertTrue(reverted)
+    val afterRevert = repo.getCommitmentById(id)!!
+    assertEquals("2026-03-16", afterRevert.dateIso)
+    assertTrue(
+      repo.historyFor(id).any { it.action == "REVERTED" && it.sourceMessage == "Reverted by user" }
+    )
+    // Reverted history preserves prior EDITED entry rather than deleting it
+    assertTrue(repo.historyFor(id).any { it.action == "EDITED" && it.fieldChanged == "DATE" })
+  }
+
+  @Test
+  fun pipeline_revertCancellationRestoresActiveStatus() = runTest {
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+
+    val created =
+      pipeline.processIncomingMessage(msg("Sprint Sync on Friday 11 AM"))
+        as PipelineOutcome.CreatedCommitment
+    pipeline.processIncomingMessage(
+      msg("Sprint Sync cancelled today", timestampMs = baseMondayMs + 60_000L)
+    )
+    val cancelled = repo.getCommitmentById(created.commitmentId)!!
+    assertEquals(CommitmentStatus.CANCELLED, cancelled.status)
+
+    val cancelChange =
+      repo.historyFor(created.commitmentId).first { it.fieldChanged == "STATUS" }
+    assertTrue(pipeline.revertChange(created.commitmentId, cancelChange.id))
+    val restored = repo.getCommitmentById(created.commitmentId)!!
+    assertEquals(CommitmentStatus.CHANGED, restored.status)
+  }
+
+  @Test
+  fun summaryBuilder_summarizesTodaysScheduleAndChanges() = runTest {
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+
+    val c1 =
+      pipeline.createManualCommitment(
+        title = "Demo Prep",
+        dateIso = "2026-03-16",
+        time24 = "11:00",
+        venue = "Lab 2",
+      )
+    pipeline.editCommitment(c1, "Demo Prep", "2026-03-16", "14:00", "Lab 3")
+
+    val summary =
+      TodaySummaryBuilder.build(
+        commitments = repo.getAllCommitmentsSnapshot(),
+        recentChanges = repo.getAllChangesSnapshot(),
+        pendingReviewCount = 1,
+        todayIso = "2026-03-16",
+      )
+    assertEquals(1, summary.changedCount)
+    assertEquals(1, summary.upcomingTodayCount)
+    assertTrue(summary.headline.contains("1 plan updated today"))
+    assertTrue(summary.headline.contains("1 waiting in Needs Review"))
+    assertTrue(summary.details.contains("Demo Prep"))
+  }
+
+  @Test
+  fun backupCodec_roundTripExportAndImportPreservesHistory() = runTest {
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+
+    val id =
+      pipeline.createManualCommitment(
+        title = "Capstone Pitch",
+        dateIso = "2026-03-20",
+        time24 = "10:00",
+        venue = "Hall A",
+      )
+    pipeline.editCommitment(id, "Capstone Pitch", "2026-03-21", "11:00", "Hall B")
+
+    val exportedJson =
+      StillOnBackupCodec.exportJson(
+        commitments = repo.getAllCommitmentsSnapshot(),
+        changes = repo.getAllChangesSnapshot(),
+        exportedAtMs = 1_773_000_000_000L,
+      )
+
+    repo.clearDemoData()
+    assertTrue(repo.getAllCommitmentsSnapshot().isEmpty())
+
+    val payload = StillOnBackupCodec.parseBackupJson(exportedJson).getOrThrow()
+    val restored = repo.replaceAllFromBackup(payload)
+    assertEquals(1, restored.size)
+    assertEquals("Capstone Pitch", restored.first().title)
+    assertEquals("2026-03-21", restored.first().dateIso)
+    assertEquals("Hall B", restored.first().venue)
+    val importedChanges = repo.historyFor(restored.first().id)
+    assertTrue(importedChanges.size >= 3)
+  }
 }
 
 private class FakeStillOnRepository : StillOnRepository {
@@ -412,6 +543,18 @@ private class FakeStillOnRepository : StillOnRepository {
 
   override suspend fun getCommitmentById(id: Long): CommitmentEntity? =
     commitments.value.firstOrNull { it.id == id }
+
+  override suspend fun getAllCommitmentsSnapshot(): List<CommitmentEntity> = commitments.value
+
+  override suspend fun getChangeById(id: Long): CommitmentChangeEntity? =
+    changes.value.firstOrNull { it.id == id }
+
+  override suspend fun getAllChangesSnapshot(): List<CommitmentChangeEntity> = changes.value
+
+  override fun observeChangesSince(sinceEpochMs: Long): Flow<List<CommitmentChangeEntity>> =
+    changes.map { list ->
+      list.filter { it.createdAt >= sinceEpochMs }.sortedByDescending { it.createdAt }
+    }
 
   override suspend fun getChangesSince(sinceEpochMs: Long): List<CommitmentChangeEntity> =
     changes.value.filter { it.messageTimestamp >= sinceEpochMs }
@@ -470,5 +613,22 @@ private class FakeStillOnRepository : StillOnRepository {
     changes.value = emptyList()
     reviews.value = emptyList()
     processed.clear()
+  }
+
+  override suspend fun replaceAllFromBackup(payload: StillOnBackupPayload): List<CommitmentEntity> {
+    clearDemoData()
+    val idMap = HashMap<Long, Long>()
+    val inserted = mutableListOf<CommitmentEntity>()
+    for (item in payload.commitments) {
+      val entity = StillOnBackupCodec.toEntities(item)
+      val newId = insertCommitment(entity)
+      idMap[item.id] = newId
+      inserted += entity.copy(id = newId)
+    }
+    for (ch in payload.changes) {
+      val mappedId = idMap[ch.commitmentId] ?: continue
+      insertChange(StillOnBackupCodec.toChangeEntity(ch, mappedId))
+    }
+    return inserted
   }
 }

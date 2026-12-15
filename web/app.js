@@ -568,6 +568,7 @@
     let inserted = 0;
 
     if (extraction.dateIso && extraction.dateIso !== target.dateIso) {
+      const oldRaw = target.dateIso || null;
       const oldVal = formatDateLabel(target.dateIso);
       const newVal = formatDateLabel(extraction.dateIso);
       diffs.push(`${oldVal} → ${newVal}`);
@@ -578,6 +579,8 @@
         fieldChanged: "DATE",
         oldValue: oldVal,
         newValue: newVal,
+        rawOldValue: oldRaw,
+        rawNewValue: extraction.dateIso,
         sourceMessage: message.text,
         sender: message.sender,
         messageTimestamp: message.timestampMs,
@@ -586,6 +589,7 @@
       inserted++;
     }
     if (extraction.time24 && extraction.time24 !== target.time24) {
+      const oldRaw = target.time24 || null;
       const oldVal = formatTimeLabel(target.time24);
       const newVal = formatTimeLabel(extraction.time24);
       diffs.push(`${oldVal} → ${newVal}`);
@@ -596,6 +600,8 @@
         fieldChanged: "TIME",
         oldValue: oldVal,
         newValue: newVal,
+        rawOldValue: oldRaw,
+        rawNewValue: extraction.time24,
         sourceMessage: message.text,
         sender: message.sender,
         messageTimestamp: message.timestampMs,
@@ -604,6 +610,7 @@
       inserted++;
     }
     if (extraction.venue && (!target.venue || extraction.venue.toLowerCase() !== target.venue.toLowerCase())) {
+      const oldRaw = target.venue || null;
       const oldVal = target.venue || "Unset";
       const newVal = extraction.venue;
       diffs.push(`${oldVal} → ${newVal}`);
@@ -614,6 +621,8 @@
         fieldChanged: "VENUE",
         oldValue: oldVal,
         newValue: newVal,
+        rawOldValue: oldRaw,
+        rawNewValue: extraction.venue,
         sourceMessage: message.text,
         sender: message.sender,
         messageTimestamp: message.timestampMs,
@@ -622,6 +631,7 @@
       inserted++;
     }
     if (inserted === 0) {
+      const oldRawStatus = target.status;
       const oldVal = target.status === "CANCELLED"
         ? "Cancelled"
         : formatSchedule(target.dateIso, target.time24, target.venue);
@@ -634,6 +644,8 @@
         fieldChanged: target.status === "CANCELLED" ? "STATUS" : "SCHEDULE",
         oldValue: oldVal,
         newValue: newVal,
+        rawOldValue: target.status === "CANCELLED" ? oldRawStatus : null,
+        rawNewValue: "CHANGED",
         sourceMessage: message.text,
         sender: message.sender,
         messageTimestamp: message.timestampMs,
@@ -805,6 +817,7 @@
       }
       const oldSchedule = formatSchedule(matched.dateIso, matched.time24, matched.venue);
       const summary = `${oldSchedule} → Cancelled`;
+      const prevStatus = matched.status;
       matched.status = "CANCELLED";
       matched.changeCount += 1;
       matched.lastChangedSummary = summary;
@@ -816,6 +829,8 @@
         fieldChanged: "STATUS",
         oldValue: oldSchedule,
         newValue: "Cancelled",
+        rawOldValue: prevStatus,
+        rawNewValue: "CANCELLED",
         sourceMessage: message.text,
         sender: message.sender,
         messageTimestamp: message.timestampMs,
@@ -861,12 +876,288 @@
     return { kind: "UPDATED", commitmentId: target.id, label: `Updated: ${summary}` };
   }
 
+  function createManualCommitmentOnState(st, opts) {
+    const nowMs = opts.nowMs || Date.now();
+    const cleanTitle = (opts.title || "").trim() || "New Plan";
+    const cleanDate = (opts.dateIso || "").trim() || null;
+    const cleanTime = (opts.time24 || "").trim() || null;
+    const cleanVenue = (opts.venue || "").trim() || null;
+    const cleanChat = (opts.chatLabel || "").trim() || "Personal";
+    const appPackage = opts.appPackage || "com.stillon.manual";
+    const id = st.nextId++;
+    const commitment = {
+      id,
+      title: cleanTitle,
+      normalizedTitle: normalizeTitle(cleanTitle),
+      dateIso: cleanDate,
+      time24: cleanTime,
+      venue: cleanVenue,
+      chatKey: `${appPackage}|${cleanChat.toLowerCase()}`,
+      chatLabel: cleanChat,
+      appPackage,
+      status: "ACTIVE",
+      changeCount: 0,
+      lastChangedSummary: null,
+      updatedAt: nowMs,
+    };
+    st.commitments.push(commitment);
+    st.changes.push({
+      id: st.nextId++,
+      commitmentId: id,
+      action: "NEW",
+      fieldChanged: "CREATED",
+      oldValue: null,
+      newValue: formatSchedule(cleanDate, cleanTime, cleanVenue),
+      sourceMessage: "Added manually",
+      sender: "You",
+      messageTimestamp: nowMs,
+    });
+    return id;
+  }
+
+  function editCommitmentOnState(st, commitmentId, opts) {
+    const target = st.commitments.find((c) => c.id === commitmentId);
+    if (!target) return false;
+    const nowMs = opts.nowMs || Date.now();
+    const cleanTitle = (opts.title || "").trim() || target.title;
+    const cleanDate = (opts.dateIso || "").trim() || null;
+    const cleanTime = (opts.time24 || "").trim() || null;
+    const cleanVenue = (opts.venue || "").trim() || null;
+
+    const diffs = [];
+    const entries = [];
+    if (cleanTitle !== target.title) {
+      diffs.push(`${target.title} → ${cleanTitle}`);
+      entries.push({
+        id: st.nextId++,
+        commitmentId: target.id,
+        action: "EDITED",
+        fieldChanged: "TITLE",
+        oldValue: target.title,
+        newValue: cleanTitle,
+        rawOldValue: target.title,
+        rawNewValue: cleanTitle,
+        sourceMessage: "Edited by user",
+        sender: "You",
+        messageTimestamp: nowMs,
+      });
+    }
+    if (cleanDate !== (target.dateIso || null)) {
+      const oldL = formatDateLabel(target.dateIso);
+      const newL = formatDateLabel(cleanDate);
+      diffs.push(`${oldL} → ${newL}`);
+      entries.push({
+        id: st.nextId++,
+        commitmentId: target.id,
+        action: "EDITED",
+        fieldChanged: "DATE",
+        oldValue: oldL,
+        newValue: newL,
+        rawOldValue: target.dateIso || null,
+        rawNewValue: cleanDate,
+        sourceMessage: "Edited by user",
+        sender: "You",
+        messageTimestamp: nowMs,
+      });
+    }
+    if (cleanTime !== (target.time24 || null)) {
+      const oldL = formatTimeLabel(target.time24);
+      const newL = formatTimeLabel(cleanTime);
+      diffs.push(`${oldL} → ${newL}`);
+      entries.push({
+        id: st.nextId++,
+        commitmentId: target.id,
+        action: "EDITED",
+        fieldChanged: "TIME",
+        oldValue: oldL,
+        newValue: newL,
+        rawOldValue: target.time24 || null,
+        rawNewValue: cleanTime,
+        sourceMessage: "Edited by user",
+        sender: "You",
+        messageTimestamp: nowMs,
+      });
+    }
+    if (cleanVenue !== (target.venue || null)) {
+      const oldL = target.venue || "Unset";
+      const newL = cleanVenue || "Unset";
+      diffs.push(`${oldL} → ${newL}`);
+      entries.push({
+        id: st.nextId++,
+        commitmentId: target.id,
+        action: "EDITED",
+        fieldChanged: "VENUE",
+        oldValue: oldL,
+        newValue: newL,
+        rawOldValue: target.venue || null,
+        rawNewValue: cleanVenue,
+        sourceMessage: "Edited by user",
+        sender: "You",
+        messageTimestamp: nowMs,
+      });
+    }
+    if (entries.length === 0) return false;
+
+    target.title = cleanTitle;
+    target.normalizedTitle = normalizeTitle(cleanTitle);
+    target.dateIso = cleanDate;
+    target.time24 = cleanTime;
+    target.venue = cleanVenue;
+    target.status = "CHANGED";
+    target.changeCount += 1;
+    target.lastChangedSummary = diffs.join(" • ");
+    target.updatedAt = nowMs;
+    st.changes.push(...entries);
+    return true;
+  }
+
+  function revertChangeOnState(st, commitmentId, changeId, nowMs = Date.now()) {
+    const target = st.commitments.find((c) => c.id === commitmentId);
+    const ch = st.changes.find((item) => item.id === changeId);
+    if (!target || !ch || ch.commitmentId !== commitmentId) return false;
+    if (ch.action === "NEW" || ch.action === "REVERTED") return false;
+
+    if (ch.fieldChanged === "DATE") {
+      target.dateIso = ch.rawOldValue ?? null;
+    } else if (ch.fieldChanged === "TIME") {
+      target.time24 = ch.rawOldValue ?? null;
+    } else if (ch.fieldChanged === "VENUE") {
+      target.venue = ch.rawOldValue ?? null;
+    } else if (ch.fieldChanged === "TITLE") {
+      const restoredTitle = ch.rawOldValue || ch.oldValue || target.title;
+      target.title = restoredTitle;
+      target.normalizedTitle = normalizeTitle(restoredTitle);
+    } else if (ch.fieldChanged === "STATUS") {
+      target.status = ch.rawOldValue === "CANCELLED" ? "CANCELLED" : "CHANGED";
+    } else {
+      return false;
+    }
+
+    target.status = target.status === "CANCELLED" ? "CANCELLED" : "CHANGED";
+    target.changeCount += 1;
+    target.lastChangedSummary = `Reverted ${ch.fieldChanged.toLowerCase()}: ${ch.newValue || ""} → ${ch.oldValue || ""}`;
+    target.updatedAt = nowMs;
+    st.changes.push({
+      id: st.nextId++,
+      commitmentId: target.id,
+      action: "REVERTED",
+      fieldChanged: ch.fieldChanged,
+      oldValue: ch.newValue,
+      newValue: ch.oldValue,
+      rawOldValue: ch.rawNewValue ?? null,
+      rawNewValue: ch.rawOldValue ?? null,
+      sourceMessage: "Reverted by user",
+      sender: "You",
+      messageTimestamp: nowMs,
+    });
+    return true;
+  }
+
+  function buildTodaySummaryOnState(st, todayIso, nowMs = Date.now()) {
+    const resolvedToday = todayIso || toIsoDateUtc(new Date(nowMs - new Date(nowMs).getTimezoneOffset() * 60000));
+    const activeToday = st.commitments.filter((c) => c.dateIso === resolvedToday && c.status !== "CANCELLED");
+    const openReviews = st.reviews.filter((r) => !r.resolved).length;
+    const midnightMs = new Date(`${resolvedToday}T00:00:00`).getTime();
+    const recentUpdates = st.changes.filter(
+      (ch) => ch.action !== "NEW" && (!Number.isFinite(midnightMs) || ch.messageTimestamp >= midnightMs)
+    );
+    const updatedIds = new Set(recentUpdates.map((ch) => ch.commitmentId));
+    const cancelledCount = recentUpdates.filter(
+      (ch) => ch.action === "CANCELLED" || (ch.fieldChanged === "STATUS" && ch.newValue === "Cancelled")
+    ).length;
+
+    if (st.commitments.length === 0 && st.changes.length === 0 && openReviews === 0) {
+      return {
+        headline: "Nothing tracked yet.",
+        details: "Incoming chat plans and schedule shifts will appear here automatically.",
+      };
+    }
+
+    const parts = [];
+    if (updatedIds.size > 0) parts.push(`${updatedIds.size} ${updatedIds.size === 1 ? "plan" : "plans"} updated today`);
+    if (cancelledCount > 0) parts.push(`${cancelledCount} cancelled`);
+    if (activeToday.length > 0) parts.push(`${activeToday.length} ${activeToday.length === 1 ? "event" : "events"} on today's schedule`);
+    if (openReviews > 0) parts.push(`${openReviews} waiting in Needs Review`);
+
+    const headline = parts.length > 0 ? `${parts.join(" • ")}.` : "No plan changes recorded today.";
+    const byId = new Map(st.commitments.map((c) => [c.id, c]));
+    const highlights = [];
+    const seen = new Set();
+    for (const ch of [...recentUpdates].reverse()) {
+      if (seen.has(ch.commitmentId)) continue;
+      const item = byId.get(ch.commitmentId);
+      if (!item) continue;
+      seen.add(ch.commitmentId);
+      if (ch.action === "CANCELLED") highlights.push(`${item.title} cancelled`);
+      else if (ch.action === "REVERTED") highlights.push(`${item.title} reverted (${ch.newValue || ""})`);
+      else highlights.push(`${item.title} (${ch.oldValue || ""} → ${ch.newValue || ""})`);
+      if (highlights.length >= 2) break;
+    }
+    if (highlights.length === 0 && activeToday.length > 0) {
+      const next = activeToday[0];
+      highlights.push(`Next today: ${next.title} (${formatSchedule(null, next.time24, next.venue)})`);
+    }
+    return { headline, details: highlights.join(" • ") };
+  }
+
+  function findUpcomingRemindersOnState(st, nowMs = Date.now(), windowMinutes = 120) {
+    return st.commitments
+      .filter((c) => c.status !== "CANCELLED" && c.dateIso)
+      .map((c) => {
+        const eventMs = new Date(`${c.dateIso}T${c.time24 || "09:00"}:00`).getTime();
+        const diffMin = Math.round((eventMs - nowMs) / 60000);
+        return { commitment: c, diffMin };
+      })
+      .filter((x) => Number.isFinite(x.diffMin) && x.diffMin >= 0 && x.diffMin <= windowMinutes)
+      .sort((a, b) => a.diffMin - b.diffMin);
+  }
+
+  function exportBackupJson(st, exportedAtMs = Date.now()) {
+    return JSON.stringify(
+      {
+        version: 1,
+        exportedAt: exportedAtMs,
+        commitments: st.commitments,
+        changes: st.changes,
+      },
+      null,
+      2
+    );
+  }
+
+  function importBackupJsonOnState(st, rawJson) {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.commitments) || !Array.isArray(parsed.changes)) {
+      throw new Error("Invalid StillOn v1 backup file.");
+    }
+    st.commitments = parsed.commitments.map((c) => ({
+      ...c,
+      normalizedTitle: c.normalizedTitle || normalizeTitle(c.title || ""),
+      status: ["ACTIVE", "CHANGED", "CANCELLED"].includes(c.status) ? c.status : "ACTIVE",
+    }));
+    st.changes = parsed.changes.map((ch) => ({ ...ch }));
+    st.reviews = [];
+    st.processedFingerprints.clear();
+    let maxId = 0;
+    for (const c of st.commitments) if (typeof c.id === "number" && c.id > maxId) maxId = c.id;
+    for (const ch of st.changes) if (typeof ch.id === "number" && ch.id > maxId) maxId = ch.id;
+    st.nextId = Math.max(st.nextId, maxId + 1);
+    return st.commitments.length;
+  }
+
   // Expose testable core API for tests.html
   window.StillOnCore = {
     extractEvent,
     createDefaultState,
     processIncomingMessageOnState,
     applyUpdateOnState,
+    createManualCommitmentOnState,
+    editCommitmentOnState,
+    revertChangeOnState,
+    buildTodaySummaryOnState,
+    findUpcomingRemindersOnState,
+    exportBackupJson,
+    importBackupJsonOnState,
     formatDateLabel,
     formatTimeLabel,
     formatSchedule,
@@ -919,12 +1210,32 @@
     document.getElementById("view-setup").hidden = state.activeView !== "setup";
   }
 
+  let currentDetailCommitmentId = null;
+  let editingCommitmentId = null;
+
   function renderToday() {
     const changedCount = state.commitments.filter((c) => c.status === "CHANGED").length;
     document.getElementById("today-summary").textContent =
       state.commitments.length === 0
         ? "No commitments tracked yet. Inject a message or run a scenario."
         : `${state.commitments.length} tracked • ${changedCount} changed`;
+
+    const reminders = findUpcomingRemindersOnState(state);
+    const reminderBanner = document.getElementById("reminder-banner");
+    reminderBanner.hidden = reminders.length === 0;
+    if (!reminderBanner.hidden) {
+      const next = reminders[0];
+      document.getElementById("reminder-banner-title").textContent =
+        `In-page reminder: ${next.commitment.title} in ${next.diffMin === 0 ? "under a minute" : `${next.diffMin} min`}`;
+      document.getElementById("reminder-banner-sub").textContent =
+        `${formatSchedule(next.commitment.dateIso, next.commitment.time24, next.commitment.venue)} • ${next.commitment.chatLabel}`;
+    }
+
+    const todaySummaryObj = buildTodaySummaryOnState(state);
+    document.getElementById("what-changed-headline").textContent = todaySummaryObj.headline;
+    const summaryDetailsEl = document.getElementById("what-changed-details");
+    summaryDetailsEl.hidden = !todaySummaryObj.details;
+    summaryDetailsEl.textContent = todaySummaryObj.details || "";
 
     const openReviews = state.reviews.filter((r) => !r.resolved);
     const banner = document.getElementById("review-banner");
@@ -1068,6 +1379,7 @@
         btn.addEventListener("click", () => {
           if (rev.proposedAction === "CANCELLED") {
             const oldS = formatSchedule(plan.dateIso, plan.time24, plan.venue);
+            const prevStatus = plan.status;
             plan.status = "CANCELLED";
             plan.changeCount += 1;
             plan.lastChangedSummary = `${oldS} → Cancelled`;
@@ -1078,6 +1390,8 @@
               fieldChanged: "STATUS",
               oldValue: oldS,
               newValue: "Cancelled",
+              rawOldValue: prevStatus,
+              rawNewValue: "CANCELLED",
               sourceMessage: rev.sourceMessage,
               sender: rev.sender,
               messageTimestamp: rev.messageTimestamp,
@@ -1210,16 +1524,17 @@
     });
   }
 
-  function openDetailDialog(commitmentId) {
+  function openDetailDialog(commitmentId, keepOpen = false) {
     const commitment = state.commitments.find((c) => c.id === commitmentId);
     if (!commitment) return;
+    currentDetailCommitmentId = commitmentId;
     const history = state.changes
       .filter((ch) => ch.commitmentId === commitmentId)
       .sort((a, b) => b.id - a.id);
 
     document.getElementById("detail-title").textContent = commitment.title;
     document.getElementById("detail-subtitle").textContent =
-      `${APP_LABELS[commitment.appPackage] || commitment.appPackage} • ${commitment.chatLabel}`;
+      `${APP_LABELS[commitment.appPackage] || "Manual / Shared"} • ${commitment.chatLabel}`;
 
     const summary = document.getElementById("detail-current-card");
     summary.replaceChildren();
@@ -1280,10 +1595,45 @@
       proof.append(sender, quote);
       li.append(proof);
 
+      if (ch.action !== "NEW" && ch.action !== "REVERTED") {
+        const actRow = document.createElement("div");
+        actRow.className = "timeline-actions";
+        const revertBtn = document.createElement("button");
+        revertBtn.type = "button";
+        revertBtn.className = "btn btn-secondary";
+        revertBtn.textContent = "Revert Change";
+        revertBtn.addEventListener("click", () => {
+          if (revertChangeOnState(state, commitment.id, ch.id)) {
+            render();
+            openDetailDialog(commitment.id, true);
+          }
+        });
+        actRow.append(revertBtn);
+        li.append(actRow);
+      }
+
       timeline.append(li);
     });
 
     const dialog = document.getElementById("detail-dialog");
+    if (!keepOpen && !dialog.open) {
+      dialog.removeAttribute("data-closing");
+      dialog.showModal();
+    }
+  }
+
+  function openPlanFormDialog(commitmentToEdit = null) {
+    editingCommitmentId = commitmentToEdit ? commitmentToEdit.id : null;
+    document.getElementById("plan-form-title").textContent = commitmentToEdit ? "Edit Commitment" : "Add Commitment";
+    document.getElementById("plan-form-subtitle").textContent = commitmentToEdit
+      ? "Changes are logged in the plan timeline"
+      : "Saved locally in browser storage";
+    document.getElementById("plan-title-input").value = commitmentToEdit ? commitmentToEdit.title : "";
+    document.getElementById("plan-date-input").value = commitmentToEdit?.dateIso || "";
+    document.getElementById("plan-time-input").value = commitmentToEdit?.time24 || "";
+    document.getElementById("plan-venue-input").value = commitmentToEdit?.venue || "";
+    document.getElementById("plan-chat-field").hidden = Boolean(commitmentToEdit);
+    const dialog = document.getElementById("plan-form-dialog");
     dialog.removeAttribute("data-closing");
     dialog.showModal();
   }
@@ -1299,6 +1649,69 @@
   document.getElementById("open-review-from-banner").addEventListener("click", () => {
     state.activeView = "review";
     render();
+  });
+
+  document.getElementById("open-add-plan-btn").addEventListener("click", () => {
+    openPlanFormDialog(null);
+  });
+
+  document.getElementById("detail-edit-btn").addEventListener("click", async () => {
+    const item = state.commitments.find((c) => c.id === currentDetailCommitmentId);
+    if (!item) return;
+    await closeTopLayer(document.getElementById("detail-dialog"));
+    openPlanFormDialog(item);
+  });
+
+  document.getElementById("plan-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const title = document.getElementById("plan-title-input").value;
+    const dateIso = document.getElementById("plan-date-input").value;
+    const time24 = document.getElementById("plan-time-input").value;
+    const venue = document.getElementById("plan-venue-input").value;
+    const chatLabel = document.getElementById("plan-chat-input").value;
+    if (editingCommitmentId !== null) {
+      editCommitmentOnState(state, editingCommitmentId, { title, dateIso, time24, venue });
+    } else {
+      createManualCommitmentOnState(state, { title, dateIso, time24, venue, chatLabel });
+    }
+    await closeTopLayer(document.getElementById("plan-form-dialog"));
+    render();
+  });
+
+  document.getElementById("export-json-btn").addEventListener("click", () => {
+    const jsonText = exportBackupJson(state);
+    const blob = new Blob([jsonText], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "stillon-web-backup.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    const status = document.getElementById("backup-status");
+    status.hidden = false;
+    status.textContent = `Exported ${state.commitments.length} commitments & ${state.changes.length} timeline entries.`;
+  });
+
+  document.getElementById("import-json-input").addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const status = document.getElementById("backup-status");
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const count = importBackupJsonOnState(state, String(reader.result || ""));
+        status.hidden = false;
+        status.textContent = `Imported ${count} commitments from ${file.name}.`;
+        render();
+      } catch (err) {
+        status.hidden = false;
+        status.textContent = `Import failed: ${err.message || "invalid JSON"}`;
+      }
+      e.target.value = "";
+    };
+    reader.readAsText(file);
   });
 
   for (const chip of document.querySelectorAll(".filter-chip[data-filter]")) {
@@ -1427,20 +1840,24 @@
     dialog.close();
   }
 
-  const detailDialog = document.getElementById("detail-dialog");
-  detailDialog.addEventListener("cancel", (e) => {
-    if (!supportsTopLayerExit()) {
-      e.preventDefault();
-      closeTopLayer(detailDialog);
-    }
-  });
+  for (const dlg of document.querySelectorAll("dialog")) {
+    dlg.addEventListener("cancel", (e) => {
+      if (!supportsTopLayerExit()) {
+        e.preventDefault();
+        closeTopLayer(dlg);
+      }
+    });
+    dlg.querySelector('form[method="dialog"]')?.addEventListener("submit", (e) => {
+      if (!supportsTopLayerExit()) {
+        e.preventDefault();
+        closeTopLayer(dlg);
+      }
+    });
+  }
 
-  detailDialog.querySelector('form[method="dialog"]')?.addEventListener("submit", (e) => {
-    if (!supportsTopLayerExit()) {
-      e.preventDefault();
-      closeTopLayer(detailDialog);
-    }
-  });
+  setInterval(() => {
+    if (state.activeView === "today") renderToday();
+  }, 60000);
 
   if (!("closedBy" in HTMLDialogElement.prototype)) {
     const outside = (e, dialog) => {

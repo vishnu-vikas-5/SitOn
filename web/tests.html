@@ -156,6 +156,67 @@
         record("pipeline:ambiguous_conflict_routes_to_review", false, err.message);
       }
 
+      try {
+        const st = core.createDefaultState();
+        const t0 = Date.parse("2026-12-14T09:00:00+05:30");
+        const id = core.createManualCommitmentOnState(st, {
+          title: "Architecture Signoff",
+          dateIso: "2026-12-16",
+          time24: "10:00",
+          venue: "Room 201",
+          chatLabel: "Personal",
+          nowMs: t0,
+        });
+        assertTrue("edited", core.editCommitmentOnState(st, id, {
+          title: "Architecture Signoff",
+          dateIso: "2026-12-18",
+          time24: "14:00",
+          venue: "Lab 3",
+          nowMs: t0 + 60000,
+        }));
+        assertEq("edited_date", "2026-12-18", st.commitments[0].dateIso);
+        const dateEdit = st.changes.find((ch) => ch.action === "EDITED" && ch.fieldChanged === "DATE");
+        assertTrue("reverted", core.revertChangeOnState(st, id, dateEdit.id, t0 + 120000));
+        assertEq("reverted_date", "2026-12-16", st.commitments[0].dateIso);
+        assertTrue("preserves_history", st.changes.some((ch) => ch.action === "REVERTED" && ch.sourceMessage === "Reverted by user"));
+        assertTrue("keeps_prior_edit", st.changes.some((ch) => ch.action === "EDITED" && ch.fieldChanged === "DATE"));
+        record("pipeline:manual_add_edit_and_revert", true, "Preserves timeline history on revert");
+      } catch (err) {
+        record("pipeline:manual_add_edit_and_revert", false, err.message);
+      }
+
+      try {
+        const st = core.createDefaultState();
+        const t0 = new Date("2026-12-16T09:00:00").getTime();
+        const id = core.createManualCommitmentOnState(st, {
+          title: "Demo Prep",
+          dateIso: "2026-12-16",
+          time24: "10:30",
+          venue: "Lab 2",
+          nowMs: t0,
+        });
+        core.editCommitmentOnState(st, id, {
+          title: "Demo Prep",
+          dateIso: "2026-12-16",
+          time24: "10:45",
+          venue: "Lab 2",
+          nowMs: t0 + 1000,
+        });
+        const sum = core.buildTodaySummaryOnState(st, "2026-12-16", t0 + 2000);
+        assertTrue("summary_headline", sum.headline.includes("1 plan updated today"));
+        const upcoming = core.findUpcomingRemindersOnState(st, new Date("2026-12-16T10:00:00").getTime(), 120);
+        assertEq("reminder_count", 1, upcoming.length);
+        assertEq("reminder_mins", 45, upcoming[0].diffMin);
+        const exported = core.exportBackupJson(st, t0);
+        const st2 = core.createDefaultState();
+        const importedCount = core.importBackupJsonOnState(st2, exported);
+        assertEq("imported_count", 1, importedCount);
+        assertEq("imported_changes", st.changes.length, st2.changes.length);
+        record("summary_reminders_and_backup_round_trip", true, "Summary, in-page reminders & backup OK");
+      } catch (err) {
+        record("summary_reminders_and_backup_round_trip", false, err.message);
+      }
+
       const passed = assertions.filter((a) => a.pass).length;
       const failed = assertions.length - passed;
       summaryEl.textContent = `${passed}/${assertions.length} passed • ${failed} failed`;

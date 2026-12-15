@@ -1,5 +1,8 @@
 package com.stillon.app.ui.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -20,25 +23,35 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.DisposableEffect
+import com.stillon.app.domain.voice.OnDeviceVoiceQueryHelper
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -89,8 +102,33 @@ fun TodayScreen(
   val openReviewCount by viewModel.openReviewCount.collectAsStateWithLifecycle()
   val modelStatus by viewModel.modelStatus.collectAsStateWithLifecycle()
   val accessGranted by viewModel.notificationAccessGranted.collectAsStateWithLifecycle()
+  val todaySummary by viewModel.todaySummary.collectAsStateWithLifecycle()
+  val aiSummaryText by viewModel.aiSummaryText.collectAsStateWithLifecycle()
+  val settings by viewModel.settings.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  val voiceHelper = remember(context) { OnDeviceVoiceQueryHelper(context) }
+  val offlineSpeechAvailable = remember(voiceHelper) { voiceHelper.isOfflineSpeechAvailable() }
 
   var selectedFilter by remember { mutableStateOf(TodayFilter.ALL) }
+  var showAddDialog by remember { mutableStateOf(false) }
+  var voiceStatus by remember { mutableStateOf<String?>(null) }
+
+  DisposableEffect(Unit) {
+    onDispose { voiceHelper.stop() }
+  }
+
+  val startVoiceQuery = {
+    voiceHelper.listenForTodayQuery(
+      currentSummary = { viewModel.todaySummary.value },
+      onStatus = { voiceStatus = it },
+      onAnswer = { query, answer -> voiceStatus = "\"$query\" → $answer" },
+      onError = { err -> voiceStatus = err },
+    )
+  }
+  val audioPermLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { grantedPerm ->
+      if (grantedPerm) startVoiceQuery() else voiceStatus = "Microphone permission denied."
+    }
 
   val filtered =
     remember(commitments, selectedFilter) {
@@ -107,6 +145,15 @@ fun TodayScreen(
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
     bottomBar = bottomBar,
+    floatingActionButton = {
+      FloatingActionButton(
+        onClick = { showAddDialog = true },
+        containerColor = AccentMint,
+        contentColor = SurfaceDark,
+      ) {
+        Icon(Icons.Rounded.Add, contentDescription = "Add commitment manually")
+      }
+    },
     topBar = {
       TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceDark),
@@ -176,6 +223,82 @@ fun TodayScreen(
               Spacer(Modifier.width(8.dp))
               OutlinedButton(onClick = onOpenOnboarding) {
                 Text("Setup")
+              }
+            }
+          }
+        }
+      }
+
+      item {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
+          border = BorderStroke(1.dp, AccentMint.copy(alpha = 0.35f)),
+          shape = RoundedCornerShape(14.dp),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                "What changed today?",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = AccentMint,
+              )
+              if (aiSummaryText != null) {
+                Surface(color = AccentMintContainer, shape = RoundedCornerShape(6.dp)) {
+                  Text(
+                    "Gemma rephrased",
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AccentMint,
+                  )
+                }
+              }
+            }
+            Text(
+              text = aiSummaryText ?: todaySummary.headline,
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.Medium,
+            )
+            if (aiSummaryText == null && todaySummary.details.isNotBlank()) {
+              Text(
+                text = todaySummary.details,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            if (settings.enableVoiceQuery && offlineSpeechAvailable) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                OutlinedButton(
+                  onClick = {
+                    if (voiceHelper.hasAudioPermission()) {
+                      startVoiceQuery()
+                    } else {
+                      audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                  }
+                ) {
+                  Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Ask \"What changed?\"")
+                }
+              }
+              if (!voiceStatus.isNullOrBlank()) {
+                Text(
+                  text = voiceStatus.orEmpty(),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = AccentMint,
+                )
               }
             }
           }
@@ -253,6 +376,79 @@ fun TodayScreen(
           CommitmentCard(item = item, onClick = { onCommitmentClick(item.id) })
         }
       }
+    }
+
+    if (showAddDialog) {
+      var titleInput by remember { mutableStateOf("") }
+      var dateInput by remember { mutableStateOf("") }
+      var timeInput by remember { mutableStateOf("") }
+      var venueInput by remember { mutableStateOf("") }
+      var chatInput by remember { mutableStateOf("Personal") }
+      AlertDialog(
+        onDismissRequest = { showAddDialog = false },
+        containerColor = SurfaceElevatedDark,
+        title = { Text("Add Commitment") },
+        text = {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = titleInput,
+              onValueChange = { titleInput = it },
+              label = { Text("Title (e.g. Project Review)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+              value = dateInput,
+              onValueChange = { dateInput = it },
+              label = { Text("Date (YYYY-MM-DD, optional)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+              value = timeInput,
+              onValueChange = { timeInput = it },
+              label = { Text("Time (HH:mm, optional)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+              value = venueInput,
+              onValueChange = { venueInput = it },
+              label = { Text("Venue (optional)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+              value = chatInput,
+              onValueChange = { chatInput = it },
+              label = { Text("Group / label") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              if (titleInput.isNotBlank()) {
+                viewModel.createManualCommitment(
+                  title = titleInput,
+                  dateIso = dateInput,
+                  time24 = timeInput,
+                  venue = venueInput,
+                  chatLabel = chatInput,
+                )
+                showAddDialog = false
+              }
+            }
+          ) {
+            Text("Add")
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+        },
+      )
     }
   }
 }

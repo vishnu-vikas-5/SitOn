@@ -1158,6 +1158,33 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   border-radius: 6px;
 }
 
+.summary-card {
+  margin-bottom: 1rem;
+}
+
+.summary-headline {
+  margin: 0.35rem 0 0;
+  font-weight: 500;
+}
+
+.dialog-actions,
+.timeline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.timeline-actions {
+  margin-top: 0.65rem;
+}
+
+.file-btn {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
 @media (forced-colors: active) {
 
   .commitment-card,
