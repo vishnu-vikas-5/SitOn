@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>StillOn — Plan Change Detector (Local Web Demo)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <div>
+          <h1 class="brand-title">StillOn</h1>
+          <p class="brand-sub">Detects when plans change • 100% local &amp; offline</p>
+        </div>
+      </div>
+
+      <nav class="primary-nav" aria-label="Primary">
+        <button type="button" class="nav-btn is-active" data-view="today" aria-current="page">
+          <span aria-hidden="true">◷</span>
+          <span>Today</span>
+          <span class="pill-count" id="nav-today-count">0</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="review">
+          <span aria-hidden="true">⚠</span>
+          <span>Needs Review</span>
+          <span class="pill-count is-warn" id="nav-review-count" hidden>0</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="setup">
+          <span aria-hidden="true">⚙</span>
+          <span>Setup</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" class="layout" tabindex="-1">
+    <section class="workspace" aria-labelledby="workspace-heading">
+      <!-- TODAY VIEW -->
+      <div id="view-today" class="view-pane">
+        <div class="view-header">
+          <div>
+            <h2 id="workspace-heading">Today &amp; Upcoming</h2>
+            <p class="muted" id="today-summary">No commitments tracked yet. Inject a message or run a scenario.</p>
+          </div>
+          <div class="filter-bar" role="group" aria-label="Filter commitments">
+            <button type="button" class="filter-chip is-selected" data-filter="ALL" aria-pressed="true">All</button>
+            <button type="button" class="filter-chip" data-filter="CHANGED" aria-pressed="false">Changed</button>
+            <button type="button" class="filter-chip" data-filter="ACTIVE" aria-pressed="false">On Track</button>
+            <button type="button" class="filter-chip" data-filter="CANCELLED" aria-pressed="false">Cancelled</button>
+          </div>
+        </div>
+
+        <div id="review-banner" class="alert-banner" hidden>
+          <div>
+            <strong id="review-banner-title">Uncertain updates waiting</strong>
+            <p class="muted" id="review-banner-sub">StillOn never overwrites silently when a match is ambiguous.</p>
+          </div>
+          <button type="button" class="btn btn-amber" id="open-review-from-banner">Review now →</button>
+        </div>
+
+        <ul id="commitment-list" class="card-list"></ul>
+        <div id="today-empty" class="empty-state">
+          <p class="empty-title">No commitments yet</p>
+          <p class="muted">Use the Demo Injector on the right (or type any message like <code>Review on Friday 10 AM</code> followed by <code>Review shifted to Monday</code>).</p>
+        </div>
+      </div>
+
+      <!-- NEEDS REVIEW VIEW -->
+      <div id="view-review" class="view-pane" hidden>
+        <div class="view-header">
+          <div>
+            <h2>Needs Review</h2>
+            <p class="muted">Uncertain or conflicting updates wait for your confirmation.</p>
+          </div>
+        </div>
+        <ul id="review-list" class="card-list"></ul>
+        <div id="review-empty" class="empty-state">
+          <p class="empty-title">All clear</p>
+          <p class="muted">No uncertain or conflicting messages right now.</p>
+        </div>
+      </div>
+
+      <!-- SETUP VIEW -->
+      <div id="view-setup" class="view-pane" hidden>
+        <div class="view-header">
+          <div>
+            <h2>Privacy &amp; Monitoring Setup</h2>
+            <p class="muted">Mirrors the Android app's strict app/chat allowlist and zero-INTERNET guarantee.</p>
+          </div>
+        </div>
+
+        <div class="setup-grid">
+          <article class="panel">
+            <h3>Monitored Apps</h3>
+            <p class="muted">Only messages from enabled apps enter the pipeline.</p>
+            <div class="chip-grid" id="app-toggles"></div>
+          </article>
+
+          <article class="panel">
+            <div class="row-between">
+              <div>
+                <h3>Allowed Chats</h3>
+                <p class="muted" id="strict-filter-hint">Strict chat allowlist is active.</p>
+              </div>
+              <label class="toggle-label" for="strict-filter-checkbox">
+                <input type="checkbox" id="strict-filter-checkbox" checked>
+                <span>Strict filter</span>
+              </label>
+            </div>
+            <form id="add-chat-form" class="inline-form">
+              <label for="new-chat-input" class="visually-hidden">Chat or group name</label>
+              <input id="new-chat-input" name="chat" type="text" placeholder="e.g. CSE Final Year" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+              <button type="submit" class="btn btn-primary">+ Add</button>
+            </form>
+            <ul id="chat-allowlist" class="allowlist"></ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT SIDEBAR: DEMO & LIVE INJECTOR -->
+    <aside class="injector-pane" aria-label="Message pipeline simulator">
+      <div class="panel">
+        <div class="row-between">
+          <div>
+            <h2>Live Pipeline Demo</h2>
+            <p class="muted">Runs StillOn's rule parser, deduplicator &amp; reconciler in-browser.</p>
+          </div>
+          <button type="button" class="btn btn-ghost-danger" id="clear-all-btn">Clear</button>
+        </div>
+
+        <div class="scenario-section">
+          <h3>One-Tap Scenarios</h3>
+          <div class="scenario-list">
+            <button type="button" class="scenario-btn" data-scenario="shift">
+              <strong>1. Review Created → Shifted to Monday</strong>
+              <span>"Review on Friday 10 AM" → "Review shifted to Monday"</span>
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="tanglish">
+              <strong>2. Tanglish Shift + Venue Move</strong>
+              <span>"naalaiku 4 maniku demo iruku in Lab 1" → "demo Room 302 ku shift aayiduchu"</span>
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="conflict">
+              <strong>3. Ambiguous Conflict → Needs Review</strong>
+              <span>Two reviews in same chat + "Review shifted to Monday"</span>
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="cancel_dedupe">
+              <strong>4. Cancellation + Duplicate Notification</strong>
+              <span>Posts "Team standup cancelled today" twice to verify dedupe</span>
+            </button>
+          </div>
+        </div>
+
+        <form id="custom-message-form" class="message-form">
+          <h3>Inject Custom Message</h3>
+          <div class="form-row">
+            <div class="field">
+              <label for="msg-app">App</label>
+              <select id="msg-app" name="app">
+                <option value="com.whatsapp">WhatsApp</option>
+                <option value="com.google.android.apps.messaging">Google Messages</option>
+                <option value="org.telegram.messenger">Telegram</option>
+                <option value="com.Slack">Slack</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="msg-chat">Chat</label>
+              <input id="msg-chat" name="chat" type="text" value="CSE Final Year" required>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="msg-sender">Sender</label>
+              <input id="msg-sender" name="sender" type="text" value="Karthik" required>
+            </div>
+            <div class="field">
+              <label for="msg-timestamp">Timestamp (optional)</label>
+              <input id="msg-timestamp" name="timestamp" type="datetime-local">
+            </div>
+          </div>
+          <div class="field">
+            <label for="msg-text">Message text</label>
+            <textarea id="msg-text" name="text" rows="3" placeholder="e.g. review Monday ku shift aayiduchu" required></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary full-width">Send Through Pipeline</button>
+        </form>
+
+        <div class="log-section">
+          <h3>Pipeline Log</h3>
+          <div id="pipeline-status" class="sr-status" role="status" aria-live="polite"></div>
+          <ul id="pipeline-log" class="log-list"></ul>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- DETAIL TIMELINE DIALOG (Native <dialog> per Modern Web Guidance) -->
+  <dialog id="detail-dialog" closedby="any" aria-labelledby="detail-title">
+    <div class="dialog-header">
+      <div>
+        <h1 id="detail-title">Plan Timeline</h1>
+        <p class="muted" id="detail-subtitle"></p>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn btn-secondary" autofocus aria-label="Close timeline">Close</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="detail-current-card" class="detail-summary"></div>
+      <h2 class="timeline-heading">Change History &amp; Source Proof</h2>
+      <ol id="detail-timeline" class="timeline-list"></ol>
+    </div>
+  </dialog>
+
+  <script defer src="app.js"></script>
+</body>
+</html>

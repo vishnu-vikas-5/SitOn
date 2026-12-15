@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>StillOn Web Engine Tests</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <div>
+          <h1 class="brand-title">StillOn Test Runner</h1>
+          <p class="brand-sub">Shared corpus (43 cases) + pipeline parity checks</p>
+        </div>
+      </div>
+      <nav class="primary-nav" aria-label="Test navigation">
+        <a class="nav-btn" href="index.html">← Back to App</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="layout" style="grid-template-columns: 1fr;">
+    <section class="panel" aria-labelledby="summary-heading">
+      <div class="row-between">
+        <div>
+          <h2 id="summary-heading">Test Summary</h2>
+          <p class="muted" id="test-summary">Running tests…</p>
+        </div>
+        <span class="badge badge-active" id="test-badge">RUNNING</span>
+      </div>
+      <ul id="test-results" class="card-list"></ul>
+    </section>
+  </main>
+
+  <script src="test-cases.data.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async function runWebTests() {
+      const core = window.StillOnCore;
+      const resultsEl = document.getElementById("test-results");
+      const summaryEl = document.getElementById("test-summary");
+      const badgeEl = document.getElementById("test-badge");
+
+      let cases = Array.isArray(window.STILLON_TEST_CASES) ? window.STILLON_TEST_CASES : [];
+      if (window.location.protocol !== "file:") {
+        try {
+          const resp = await fetch("test-cases.json");
+          if (resp.ok) cases = await resp.json();
+        } catch (_e) {
+          // Use bundled test-cases.data.js if fetch fails
+        }
+      }
+
+      const assertions = [];
+      function record(name, pass, detail) {
+        assertions.push({ name, pass, detail });
+      }
+
+      function assertEq(name, expected, actual) {
+        if (expected !== actual) {
+          throw new Error(`${name}: expected "${expected}", got "${actual}"`);
+        }
+      }
+
+      function assertTrue(name, cond, msg) {
+        if (!cond) throw new Error(`${name}: ${msg || "assertion failed"}`);
+      }
+
+      for (const c of cases) {
+        try {
+          const tsMs = Date.parse(c.timestampIso);
+          const res = core.extractEvent(
+            { appPackage: "com.whatsapp", chatTitle: "Project Team", sender: "Ananya", text: c.text, timestampMs: tsMs },
+            c.existingTitles || [],
+            c.zone
+          );
+          assertEq(`${c.id} isPlanRelated`, c.expectedPlanRelated, res.isPlanRelated);
+          assertEq(`${c.id} action`, c.expectedAction, res.action);
+          if (c.expectedDate != null) assertEq(`${c.id} dateIso`, c.expectedDate, res.dateIso);
+          if (c.expectedTime != null) assertEq(`${c.id} time24`, c.expectedTime, res.time24);
+          if (c.expectedVenueContains != null) {
+            assertTrue(
+              `${c.id} venue`,
+              res.venue && res.venue.toLowerCase().includes(c.expectedVenueContains.toLowerCase()),
+              `expected "${res.venue}" to contain "${c.expectedVenueContains}"`
+            );
+          }
+          assertTrue(`${c.id} minConf`, res.confidence >= (c.minConfidence ?? 0), `conf ${res.confidence} < ${c.minConfidence}`);
+          assertTrue(`${c.id} maxConf`, res.confidence <= (c.maxConfidence ?? 1), `conf ${res.confidence} > ${c.maxConfidence}`);
+          record(`corpus:${c.id}`, true, `${res.action} (${res.confidence.toFixed(2)})`);
+        } catch (err) {
+          record(`corpus:${c.id}`, false, err.message);
+        }
+      }
+
+      // Pipeline integration tests
+      try {
+        const st = core.createDefaultState();
+        const t0 = Date.parse("2026-12-14T09:00:00+05:30");
+        const r1 = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "CSE Final Year", sender: "Priya", text: "Review on Friday 10 AM", timestampMs: t0 });
+        assertEq("created", "CREATED", r1.kind);
+        const r2 = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "CSE Final Year", sender: "Karthik", text: "Review shifted to Monday", timestampMs: t0 + 300000 });
+        assertEq("updated", "UPDATED", r2.kind);
+        assertEq("count", 1, st.commitments.length);
+        assertEq("date", "2026-12-21", st.commitments[0].dateIso);
+        assertEq("history", 2, st.changes.length);
+        record("pipeline:update_without_duplicate", true, "1 commitment, 2 history entries");
+      } catch (err) {
+        record("pipeline:update_without_duplicate", false, err.message);
+      }
+
+      try {
+        const st = core.createDefaultState();
+        const t0 = Date.parse("2026-12-14T09:00:00+05:30");
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Standup", sender: "Maya", text: "Team standup today 10:30 AM", timestampMs: t0 });
+        const c1 = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Standup", sender: "Maya", text: "Team standup cancelled today", timestampMs: t0 + 300000 });
+        const c2 = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Standup", sender: "Maya", text: "Team standup cancelled today", timestampMs: t0 + 310000 });
+        assertEq("c1", "UPDATED", c1.kind);
+        assertEq("c2_dedupe", "DUPLICATE", c2.kind);
+        const resched = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Standup", sender: "Maya", text: "Team standup rescheduled to Monday 11 AM", timestampMs: t0 + 600000 });
+        assertEq("resched", "UPDATED", resched.kind);
+        assertEq("status", "CHANGED", st.commitments[0].status);
+        record("pipeline:dedupe_and_cancel_then_reschedule", true, "Deduplicated + revived with full timeline");
+      } catch (err) {
+        record("pipeline:dedupe_and_cancel_then_reschedule", false, err.message);
+      }
+
+      try {
+        const st = core.createDefaultState();
+        const t0 = Date.parse("2026-12-14T09:00:00+05:30");
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Team A", sender: "A", text: "Review on Friday 10 AM", timestampMs: t0 });
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Team B", sender: "B", text: "Review on Friday 10 AM", timestampMs: t0 });
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Team A", sender: "A", text: "Review shifted to Monday", timestampMs: t0 + 300000 });
+        assertEq("isolation_count", 2, st.commitments.length);
+        assertEq("teamA", "2026-12-21", st.commitments[0].dateIso);
+        assertEq("teamB", "2026-12-18", st.commitments[1].dateIso);
+        record("pipeline:same_time_different_chat_isolation", true, "Chats isolated cleanly");
+      } catch (err) {
+        record("pipeline:same_time_different_chat_isolation", false, err.message);
+      }
+
+      try {
+        const st = core.createDefaultState();
+        const t0 = Date.parse("2026-12-14T09:00:00+05:30");
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Lab Group", sender: "Lead", text: "Sprint Review on Friday 10 AM", timestampMs: t0 });
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Lab Group", sender: "Lead", text: "Design Review on Thursday 2 PM", timestampMs: t0 + 200000 });
+        const amb = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Lab Group", sender: "Lead", text: "Review shifted to Monday", timestampMs: t0 + 400000 });
+        assertEq("ambiguous_review", "REVIEW", amb.kind);
+        assertEq("open_reviews", 1, st.reviews.length);
+        record("pipeline:ambiguous_conflict_routes_to_review", true, "Queued for Needs Review");
+      } catch (err) {
+        record("pipeline:ambiguous_conflict_routes_to_review", false, err.message);
+      }
+
+      const passed = assertions.filter((a) => a.pass).length;
+      const failed = assertions.length - passed;
+      summaryEl.textContent = `${passed}/${assertions.length} passed • ${failed} failed`;
+      badgeEl.textContent = failed === 0 ? "ALL PASS" : `${failed} FAILED`;
+      badgeEl.className = `badge ${failed === 0 ? "badge-active" : "badge-cancelled"}`;
+
+      for (const a of assertions) {
+        const li = document.createElement("li");
+        li.className = `commitment-card ${a.pass ? "" : "is-cancelled"}`;
+        li.innerHTML = `<div class="card-top"><h3 class="card-title"></h3><span class="badge ${a.pass ? "badge-active" : "badge-cancelled"}">${a.pass ? "PASS" : "FAIL"}</span></div><div class="muted"></div>`;
+        li.querySelector(".card-title").textContent = a.name;
+        li.querySelector(".muted").textContent = a.detail;
+        resultsEl.append(li);
+      }
+      window.__STILLON_TEST_SUMMARY__ = { total: assertions.length, passed, failed };
+    })();
+  </script>
+</body>
+</html>
