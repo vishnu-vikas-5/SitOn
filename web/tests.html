@@ -217,6 +217,36 @@
         record("summary_reminders_and_backup_round_trip", false, err.message);
       }
 
+      try {
+        const st = core.createDefaultState();
+        const waText = [
+          "14/12/2026, 9:00 am - Messages and calls are end-to-end encrypted.",
+          "[14/12/2026, 9:15:00\u202FAM] Dr. Priya: Project Review on Friday 10 AM",
+          "in Lab 1",
+          "14/12/2026, 5:30 pm - Karthik: <Media omitted>",
+          "14/12/2026, 6:05 pm - Karthik: Project Review shifted to Monday at Room 302",
+        ].join("\n");
+        const stats = core.importRealChatOnState(st, waText, { chatTitle: "CSE Final Year" });
+        assertEq("wa_total", 2, stats.total);
+        assertEq("wa_created", 1, stats.created);
+        assertEq("wa_updated", 1, stats.updated);
+        assertEq("wa_date", "2026-12-21", st.commitments[0].dateIso);
+        assertEq("wa_venue", "Room 302", st.commitments[0].venue);
+        assertEq("wa_status", "CHANGED", st.commitments[0].status);
+
+        const macText = [
+          "[2026-12-14, 10:00:00] Arun (Lab Team): Demo on Thursday 2 PM",
+          "[2026-12-14, 11:00:00] Arun (Lab Team): Demo postponed to 4 PM",
+        ].join("\n");
+        const macStats = core.importRealChatOnState(st, macText, { appPackage: "com.google.android.apps.messaging", chatTitle: "Messages" });
+        assertEq("mac_total", 2, macStats.total);
+        assertEq("mac_commitments", 2, st.commitments.length);
+        assertEq("mac_time", "16:00", st.commitments[1].time24);
+        record("real_data:whatsapp_export_and_macos_messages", true, "iOS/Android WhatsApp + macOS Messages parsed");
+      } catch (err) {
+        record("real_data:whatsapp_export_and_macos_messages", false, err.message);
+      }
+
       const passed = assertions.filter((a) => a.pass).length;
       const failed = assertions.length - passed;
       summaryEl.textContent = `${passed}/${assertions.length} passed • ${failed} failed`;

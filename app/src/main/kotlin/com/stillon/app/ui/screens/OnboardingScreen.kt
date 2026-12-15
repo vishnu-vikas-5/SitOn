@@ -93,8 +93,10 @@ fun OnboardingScreen(
   val modelBusy by viewModel.modelImportBusy.collectAsStateWithLifecycle()
   val modelError by viewModel.modelError.collectAsStateWithLifecycle()
   val backupStatus by viewModel.backupStatus.collectAsStateWithLifecycle()
+  val chatImportStatus by viewModel.chatImportStatus.collectAsStateWithLifecycle()
 
   var chatInput by remember { mutableStateOf("") }
+  var showPasteDialog by remember { mutableStateOf(false) }
   var hasNotificationPermission by remember {
     mutableStateOf(ReminderScheduler.hasNotificationPermission(context))
   }
@@ -109,6 +111,10 @@ fun OnboardingScreen(
   val importBackupLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) viewModel.importBackupFromUri(uri)
+    }
+  val importChatLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) viewModel.importRealChatFromUri(uri)
     }
   val voiceHelper = remember(context) { OnDeviceVoiceQueryHelper(context) }
   val offlineSpeechAvailable = remember(voiceHelper) { voiceHelper.isOfflineSpeechAvailable() }
@@ -548,6 +554,52 @@ fun OnboardingScreen(
 
       Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
+        border = BorderStroke(1.dp, AccentMint.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(16.dp),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            "Import Real Chat Data",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            "Import an exported WhatsApp chat (.txt) or paste real messages copied from WhatsApp, Telegram, or Slack to process them offline right now.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          if (!chatImportStatus.isNullOrBlank()) {
+            Text(
+              text = chatImportStatus.orEmpty(),
+              style = MaterialTheme.typography.labelMedium,
+              color = AccentMint,
+            )
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+              onClick = {
+                viewModel.clearChatImportStatus()
+                importChatLauncher.launch(arrayOf("text/plain", "text/*", "*/*"))
+              },
+              modifier = Modifier.weight(1f),
+            ) {
+              Text("WhatsApp .txt")
+            }
+            OutlinedButton(
+              onClick = {
+                viewModel.clearChatImportStatus()
+                showPasteDialog = true
+              },
+              modifier = Modifier.weight(1f),
+            ) {
+              Text("Paste Chat")
+            }
+          }
+        }
+      }
+
+      Card(
+        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
         border = BorderStroke(1.dp, OutlineDark),
         shape = RoundedCornerShape(16.dp),
       ) {
@@ -622,6 +674,50 @@ fun OnboardingScreen(
       }
 
       Spacer(Modifier.height(12.dp))
+    }
+
+    if (showPasteDialog) {
+      var chatNameInput by remember { mutableStateOf(chats.firstOrNull()?.chatTitle ?: "CSE Final Year") }
+      var rawPasteInput by remember { mutableStateOf("") }
+      androidx.compose.material3.AlertDialog(
+        onDismissRequest = { showPasteDialog = false },
+        containerColor = SurfaceElevatedDark,
+        title = { Text("Paste Real Chat Messages") },
+        text = {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = chatNameInput,
+              onValueChange = { chatNameInput = it },
+              label = { Text("Chat / Group name") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+              value = rawPasteInput,
+              onValueChange = { rawPasteInput = it },
+              label = { Text("Paste WhatsApp export or lines") },
+              minLines = 5,
+              maxLines = 10,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              if (rawPasteInput.isNotBlank()) {
+                viewModel.importPastedRealMessages(rawPasteInput, chatNameInput)
+                showPasteDialog = false
+              }
+            }
+          ) {
+            Text("Process")
+          }
+        },
+        dismissButton = {
+          androidx.compose.material3.TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") }
+        },
+      )
     }
   }
 }

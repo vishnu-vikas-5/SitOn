@@ -16,6 +16,7 @@ import com.stillon.app.data.local.PendingReviewEntity
 import com.stillon.app.data.local.StillOnSettings
 import com.stillon.app.domain.extract.IncomingMessage
 import com.stillon.app.domain.extract.ModelStatus
+import com.stillon.app.domain.ingest.WhatsAppChatParser
 import com.stillon.app.domain.pipeline.PipelineOutcome
 import com.stillon.app.domain.summary.TodaySummary
 import com.stillon.app.domain.summary.TodaySummaryBuilder
@@ -92,6 +93,9 @@ class StillOnViewModel(application: Application) : AndroidViewModel(application)
 
   private val _backupStatus = MutableStateFlow<String?>(null)
   val backupStatus: StateFlow<String?> = _backupStatus.asStateFlow()
+
+  private val _chatImportStatus = MutableStateFlow<String?>(null)
+  val chatImportStatus: StateFlow<String?> = _chatImportStatus.asStateFlow()
 
   private val startOfTodayMs: Long =
     LocalDate.now(ZoneId.systemDefault()).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -286,6 +290,67 @@ class StillOnViewModel(application: Application) : AndroidViewModel(application)
         }
       _backupStatus.value = message
     }
+  }
+
+  fun clearChatImportStatus() {
+    _chatImportStatus.value = null
+  }
+
+  fun importRealChatFromUri(uri: Uri, chatLabelOverride: String? = null) {
+    viewModelScope.launch {
+      _chatImportStatus.value = "Reading chat file..."
+      val summaryMsg =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val fileName = resolveDisplayName(uri)
+            val inferredChat =
+              chatLabelOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: WhatsAppChatParser.inferChatLabelFromFilename(fileName)
+                ?: "Imported Chat"
+            val raw =
+              getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+                stream.bufferedReader(Charsets.UTF_8).readText()
+              } ?: error("Could not read selected chat file.")
+            ingestTranscriptText(raw, inferredChat)
+          }.getOrElse { err -> "Chat import failed: ${err.message ?: "unknown error"}" }
+        }
+      _chatImportStatus.value = summaryMsg
+    }
+  }
+
+  fun importPastedRealMessages(rawText: String, chatLabel: String, onDone: () -> Unit = {}) {
+    viewModelScope.launch {
+      _chatImportStatus.value = "Processing messages..."
+      val summaryMsg =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            ingestTranscriptText(rawText, chatLabel.trim().ifBlank { "Imported Chat" })
+          }.getOrElse { err -> "Import failed: ${err.message ?: "unknown error"}" }
+        }
+      _chatImportStatus.value = summaryMsg
+      onDone()
+    }
+  }
+
+  private suspend fun ingestTranscriptText(rawText: String, chatTitle: String): String {
+    val batch = WhatsAppChatParser.parse(rawText = rawText, chatTitle = chatTitle, appPackage = "com.whatsapp")
+    if (batch.messages.isEmpty()) {
+      return "No messages found in \"$chatTitle\"."
+    }
+    repository.addOrUpdateMonitoredChat("com.whatsapp", chatTitle, enabled = true)
+    var created = 0
+    var updated = 0
+    var reviews = 0
+    var skipped = 0
+    for (msg in batch.messages) {
+      when (pipeline.processIncomingMessage(msg, bypassDeduplication = false)) {
+        is PipelineOutcome.CreatedCommitment -> created++
+        is PipelineOutcome.UpdatedCommitment -> updated++
+        is PipelineOutcome.QueuedForReview -> reviews++
+        PipelineOutcome.DuplicateSkipped, is PipelineOutcome.Ignored -> skipped++
+      }
+    }
+    return "Imported ${batch.messages.size} lines ($chatTitle): $created created, $updated updated, $reviews review, $skipped skipped."
   }
 
   fun completeOnboarding() {

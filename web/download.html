@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>Download StillOn — Offline Plan-Change Detector</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#download-main" class="skip-link visually-hidden">Skip to downloads</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <div>
+          <h1 class="brand-title">StillOn</h1>
+          <p class="brand-sub">Detects when plans change • 100% local &amp; offline</p>
+        </div>
+      </div>
+
+      <nav class="primary-nav" aria-label="Primary">
+        <a class="nav-btn nav-link-btn is-active" href="download.html" aria-current="page">
+          <span aria-hidden="true">↓</span>
+          <span>Download</span>
+        </a>
+        <a class="nav-btn nav-link-btn" href="index.html">
+          <span aria-hidden="true">◷</span>
+          <span>Open Main App →</span>
+        </a>
+        <a class="nav-btn nav-link-btn" href="tests.html">
+          <span aria-hidden="true">✓</span>
+          <span>Tests</span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="download-main" class="dl-layout" tabindex="-1">
+    <section class="panel dl-hero" aria-labelledby="dl-hero-title">
+      <div class="dl-tag-row">
+        <span class="badge badge-active">ZERO INTERNET PERMISSION</span>
+        <span class="badge badge-changed">ANDROID 12+ • WEB • MACOS HELPER</span>
+      </div>
+      <h2 id="dl-hero-title" class="dl-hero-title">Download StillOn or jump straight into the live app.</h2>
+      <p class="dl-hero-copy">
+        Built to catch when group chats shift times, move labs, or cancel plans—keeping old → new diffs with exact message proof completely on-device.
+      </p>
+      <div class="dl-hero-actions">
+        <a class="btn btn-primary" href="downloads/StillOn.apk" download="StillOn-arm64.apk" id="download-apk-hero">↓ Download Android APK (26 MB)</a>
+        <a class="btn btn-secondary nav-link-btn" href="index.html">Open Main Web App →</a>
+      </div>
+    </section>
+
+    <section class="dl-grid" aria-label="Downloads and platforms">
+      <article class="panel dl-card" style="--step: 0">
+        <div class="row-between">
+          <h3>Android App (.apk)</h3>
+          <span class="badge badge-active" id="apk-meta-badge">26 MB • Android 12+</span>
+        </div>
+        <p class="muted">
+          Reads notifications only from apps and chats you allow via <code>NotificationListenerService</code>, parses English &amp; Tanglish shifts on-device, schedules local reminders, and supports WhatsApp <code>.txt</code> import &amp; Share Sheet.
+        </p>
+        <ol class="dl-steps">
+          <li>Tap <strong>Download Android APK</strong> below to save <code>StillOn-arm64.apk</code>.</li>
+          <li>Open the downloaded file and allow <strong>Install unknown apps</strong> when Android prompts.</li>
+          <li>Launch StillOn, allow Notification Access in <strong>Setup</strong>, and pick apps/chats (or turn strict chat filter off for all chats).</li>
+        </ol>
+        <div class="dl-card-footer">
+          <a class="btn btn-primary full-width nav-link-btn" href="downloads/StillOn.apk" download="StillOn-arm64.apk">↓ Download Android APK</a>
+        </div>
+      </article>
+
+      <article class="panel dl-card" style="--step: 1">
+        <div class="row-between">
+          <h3>Live Main Web App</h3>
+          <span class="badge badge-changed">Works Everywhere</span>
+        </div>
+        <p class="muted">
+          Use StillOn right in your browser with zero server calls. Supports importing real WhatsApp Export Chat <code>.txt</code> files, pasting live messages, manual calendar + analog clock scheduling, undo/revert history, and JSON backup.
+        </p>
+        <ol class="dl-steps">
+          <li>Open the main app using the button below.</li>
+          <li>Click <strong>Import Real Chat</strong> to upload an exported WhatsApp <code>.txt</code> or paste messages from any chat.</li>
+          <li>Pin it in macOS Safari (<strong>File → Add to Dock</strong>) or iOS Safari (<strong>Add to Home Screen</strong>) for standalone offline use.</li>
+        </ol>
+        <div class="dl-card-footer">
+          <a class="btn btn-primary full-width nav-link-btn" href="index.html">Open Main Page →</a>
+        </div>
+      </article>
+
+      <article class="panel dl-card" style="--step: 2">
+        <div class="row-between">
+          <h3>macOS Messages Exporter</h3>
+          <span class="badge badge-active">macOS Local</span>
+        </div>
+        <p class="muted">
+          Zero-dependency Python 3 utility for Mac that reads your recent Apple Messages from <code>~/Library/Messages/chat.db</code> locally and writes an offline transcript for the Main Web App.
+        </p>
+        <ol class="dl-steps">
+          <li>Download <code>stillon-mac-messages.py</code> below.</li>
+          <li>Grant Terminal <strong>Full Disk Access</strong> in macOS System Settings → Privacy &amp; Security.</li>
+          <li>Run <code>python3 ~/Downloads/stillon-mac-messages.py --days 7</code> and upload <code>~/Desktop/stillon-mac-messages.txt</code> inside the Main App.</li>
+        </ol>
+        <div class="dl-card-footer">
+          <a class="btn btn-secondary full-width nav-link-btn" href="downloads/stillon-mac-messages.py" download>↓ Download macOS Script (.py)</a>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel dl-verify-panel" aria-labelledby="dl-verify-title">
+      <div class="row-between">
+        <div>
+          <h3 id="dl-verify-title">Verify Offline Behavior</h3>
+          <p class="muted">Run the bundled 50-case parser, reconciler, backup, and real WhatsApp/Mac export test suite in-browser.</p>
+        </div>
+        <div class="dl-hero-actions">
+          <a class="btn btn-secondary nav-link-btn" href="tests.html">Run Web Test Suite</a>
+          <a class="btn btn-primary nav-link-btn" href="index.html">Go to Main App →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

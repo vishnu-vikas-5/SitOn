@@ -102,6 +102,8 @@ fun TodayScreen(
   val openReviewCount by viewModel.openReviewCount.collectAsStateWithLifecycle()
   val modelStatus by viewModel.modelStatus.collectAsStateWithLifecycle()
   val accessGranted by viewModel.notificationAccessGranted.collectAsStateWithLifecycle()
+  val monitoredChats by viewModel.monitoredChats.collectAsStateWithLifecycle()
+  val chatImportStatus by viewModel.chatImportStatus.collectAsStateWithLifecycle()
   val todaySummary by viewModel.todaySummary.collectAsStateWithLifecycle()
   val aiSummaryText by viewModel.aiSummaryText.collectAsStateWithLifecycle()
   val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -224,6 +226,57 @@ fun TodayScreen(
               OutlinedButton(onClick = onOpenOnboarding) {
                 Text("Setup")
               }
+            }
+          }
+        }
+      } else if (settings.filterChatsStrictly && monitoredChats.isEmpty()) {
+        item {
+          Surface(
+            color = ChangedAmberContainer,
+            border = BorderStroke(1.dp, ChangedAmber.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(14.dp),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                "Strict chat filter is ON with 0 chats selected — live notifications are ignored until you add chat names or allow all chats.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ChangedAmber,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { viewModel.setFilterChatsStrictly(false) }) {
+                  Text("Allow All Chats")
+                }
+                OutlinedButton(onClick = onOpenOnboarding) {
+                  Text("Add Chats")
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (!chatImportStatus.isNullOrBlank()) {
+        item {
+          Surface(
+            color = AccentMintContainer,
+            border = BorderStroke(1.dp, AccentMint.copy(alpha = 0.4f)),
+            shape = RoundedCornerShape(12.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                chatImportStatus.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = AccentMint,
+                modifier = Modifier.weight(1f),
+              )
+              TextButton(onClick = { viewModel.clearChatImportStatus() }) { Text("OK") }
             }
           }
         }

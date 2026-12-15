@@ -35,6 +35,10 @@
           <span aria-hidden="true">⚙</span>
           <span>Setup</span>
         </button>
+        <a class="nav-btn nav-link-btn" href="download.html">
+          <span aria-hidden="true">↓</span>
+          <span>Download App</span>
+        </a>
       </nav>
     </div>
   </header>
@@ -53,6 +57,7 @@
             <button type="button" class="filter-chip" data-filter="CHANGED" aria-pressed="false">Changed</button>
             <button type="button" class="filter-chip" data-filter="ACTIVE" aria-pressed="false">On Track</button>
             <button type="button" class="filter-chip" data-filter="CANCELLED" aria-pressed="false">Cancelled</button>
+            <button type="button" class="btn btn-secondary" id="open-import-chat-btn">Import Real Chat</button>
             <button type="button" class="btn btn-primary" id="open-add-plan-btn">+ Add Plan</button>
           </div>
         </div>
@@ -146,6 +151,16 @@
               <input id="import-json-input" type="file" accept=".json,application/json" hidden>
             </div>
             <p class="muted" id="backup-status" role="status" aria-live="polite" hidden></p>
+          </article>
+
+          <article class="panel">
+            <h3>Real Chat Import &amp; macOS Sync</h3>
+            <p class="muted">Upload a WhatsApp Export Chat (.txt), paste copied chat messages, or run our offline Mac script to export Apple Messages locally.</p>
+            <div class="review-actions">
+              <button type="button" class="btn btn-primary" id="setup-import-chat-btn">Import Chat / Paste</button>
+              <a class="btn btn-secondary nav-link-btn" href="downloads/stillon-mac-messages.py" download>macOS Messages Script</a>
+            </div>
+            <p class="muted" id="real-import-status" role="status" aria-live="polite" hidden></p>
           </article>
         </div>
       </div>
@@ -357,6 +372,45 @@
         </div>
       </section>
     </div>
+  </dialog>
+
+  <dialog id="import-chat-dialog" closedby="any" aria-labelledby="import-chat-title">
+    <div class="dialog-header">
+      <div>
+        <h1 id="import-chat-title">Import Real Chat Data</h1>
+        <p class="muted">Supports WhatsApp Export (.txt), macOS Messages script output, or pasted messages</p>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn btn-secondary" aria-label="Close real chat import dialog">Close</button>
+      </form>
+    </div>
+    <form id="import-chat-form" class="dialog-body message-form">
+      <div class="form-row">
+        <div class="field">
+          <label for="import-chat-app">Source app</label>
+          <select id="import-chat-app" name="app">
+            <option value="com.whatsapp">WhatsApp</option>
+            <option value="com.google.android.apps.messaging">Messages / macOS iMessage</option>
+            <option value="org.telegram.messenger">Telegram</option>
+            <option value="com.Slack">Slack</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="import-chat-label">Chat / Group label</label>
+          <input id="import-chat-label" name="chat" type="text" value="CSE Final Year" required>
+        </div>
+      </div>
+      <div class="review-actions">
+        <label for="import-chat-file-input" class="btn btn-secondary file-btn">Choose .txt Export File</label>
+        <input id="import-chat-file-input" type="file" accept=".txt,text/plain" hidden>
+        <a class="btn btn-secondary nav-link-btn" href="downloads/stillon-mac-messages.py" download>Get macOS Messages Script</a>
+      </div>
+      <div class="field">
+        <label for="import-chat-text">Or paste real messages / exported lines</label>
+        <textarea id="import-chat-text" name="rawText" rows="6" placeholder="15/12/2026, 9:15 am - Priya: Review on Friday 10 AM&#10;15/12/2026, 6:10 pm - Karthik: Review shifted to Monday" required></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary full-width">Process Real Messages</button>
+    </form>
   </dialog>
 
   <script defer src="app.js"></script>

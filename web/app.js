@@ -1145,6 +1145,164 @@
     return st.commitments.length;
   }
 
+  function inferChatLabelFromFilename(fileName) {
+    if (!fileName) return null;
+    const noExt = String(fileName).replace(/\.[^.]+$/, "").trim();
+    const waPrefix = /^WhatsApp Chat with /i;
+    const stripped = waPrefix.test(noExt) ? noExt.replace(waPrefix, "").trim() : /^_chat$/i.test(noExt) ? "" : noExt;
+    return stripped || null;
+  }
+
+  function parseFlexibleDate(raw) {
+    const parts = String(raw || "").trim().split(/[/-]/).map((n) => parseInt(n, 10));
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+    let y, m, d;
+    if (parts[0] >= 1000) {
+      [y, m, d] = parts;
+    } else {
+      y = parts[2] < 100 ? 2000 + parts[2] : parts[2];
+      if (parts[0] > 12) [d, m] = [parts[0], parts[1]];
+      else if (parts[1] > 12) [m, d] = [parts[0], parts[1]];
+      else [d, m] = [parts[0], parts[1]];
+    }
+    const dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+    return { y, m, d };
+  }
+
+  function parseFlexibleTime(raw) {
+    const cleaned = String(raw || "").replace(/[\u202F\u00A0]/g, " ").trim().toUpperCase();
+    const amPm = cleaned.endsWith("AM") ? "AM" : cleaned.endsWith("PM") ? "PM" : null;
+    const parts = cleaned.replace(/(?:AM|PM)$/, "").trim().split(":").map((n) => parseInt(n, 10));
+    if (parts.length < 2 || parts.slice(0, 2).some((n) => !Number.isFinite(n))) return null;
+    let h = parts[0];
+    const min = parts[1];
+    const sec = Number.isFinite(parts[2]) ? parts[2] : 0;
+    if (amPm === "AM" && h === 12) h = 0;
+    if (amPm === "PM" && h >= 1 && h <= 11) h += 12;
+    if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+    return { h, min, sec };
+  }
+
+  function parseRealChatTranscript(rawText, opts = {}) {
+    const defaultChat = (opts.chatTitle || "").trim() || "Imported Chat";
+    const appPackage = opts.appPackage || "com.whatsapp";
+    const fallbackTs = opts.fallbackTimestampMs || Date.now();
+    const lines = String(rawText || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+
+    const iosRe = /^[\u200E\u200F]*\[(\d{1,4}[/-]\d{1,2}[/-]\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?(?:[\s\u202F\u00A0]*(?:AM|PM))?)]\s*([^:]+?):\s*(.*)$/i;
+    const andRe = /^[\u200E\u200F]*(\d{1,4}[/-]\d{1,2}[/-]\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?(?:[\s\u202F\u00A0]*(?:AM|PM))?)\s*-\s*([^:]+?):\s*(.*)$/i;
+    const sysRe = /^[\u200E\u200F]*(?:\[)?\d{1,4}[/-]\d{1,2}[/-]\d{2,4},\s*\d{1,2}:\d{2}.*?(?:]|-)\s*[^:]+$/;
+    const ignoredBodies = [
+      "messages and calls are end-to-end encrypted",
+      "<media omitted>",
+      "image omitted",
+      "video omitted",
+      "audio omitted",
+      "sticker omitted",
+      "document omitted",
+      "this message was deleted",
+      "you deleted this message",
+    ];
+    const isIgnored = (body) => {
+      const lower = String(body || "").trim().toLowerCase();
+      return !lower || ignoredBodies.some((p) => lower.includes(p));
+    };
+
+    const messages = [];
+    let skippedSystem = 0;
+    let seq = 0;
+    let lastWasExport = false;
+
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/[\u200E\u200F]/g, "").trimEnd();
+      if (!line.trim()) continue;
+      const m = iosRe.exec(line) || andRe.exec(line);
+      if (m) {
+        let [, dateStr, timeStr, senderRaw, body] = m;
+        senderRaw = senderRaw.trim();
+        body = body.trim();
+        if (isIgnored(body)) {
+          skippedSystem++;
+          lastWasExport = false;
+          continue;
+        }
+        let sender = senderRaw || defaultChat;
+        let resolvedChat = defaultChat;
+        // Support stilon-mac-messages.py "[YYYY-MM-DD, HH:MM:SS] Sender (Chat): body"
+        const macTag = /^(.*)\(([^)]+)\)$/.exec(senderRaw);
+        if (macTag && macTag[1].trim() && macTag[2].trim()) {
+          sender = macTag[1].trim();
+          resolvedChat = macTag[2].trim();
+        }
+        const dp = parseFlexibleDate(dateStr);
+        const tp = parseFlexibleTime(timeStr) || { h: 9, min: 0, sec: 0 };
+        const ts = dp
+          ? new Date(dp.y, dp.m - 1, dp.d, tp.h, tp.min, tp.sec).getTime()
+          : fallbackTs + seq++ * 1000;
+        messages.push({ appPackage, chatTitle: resolvedChat, sender, text: body, timestampMs: ts });
+        lastWasExport = true;
+        continue;
+      }
+
+      if (sysRe.test(line)) {
+        skippedSystem++;
+        lastWasExport = false;
+        continue;
+      }
+
+      const trimmed = line.trim();
+      const colonIdx = trimmed.indexOf(":");
+      const hasPlainSender =
+        colonIdx >= 1 &&
+        colonIdx <= 28 &&
+        /[a-zA-Z]/.test(trimmed.slice(0, colonIdx)) &&
+        trimmed.slice(colonIdx + 1).trim().length > 0;
+
+      if (lastWasExport && messages.length > 0 && !hasPlainSender) {
+        messages[messages.length - 1].text = `${messages[messages.length - 1].text}\n${trimmed}`.trim();
+      } else {
+        lastWasExport = false;
+        const sender = hasPlainSender ? trimmed.slice(0, colonIdx).trim() : defaultChat;
+        const body = hasPlainSender ? trimmed.slice(colonIdx + 1).trim() : trimmed;
+        if (isIgnored(body)) {
+          skippedSystem++;
+          continue;
+        }
+        messages.push({
+          appPackage,
+          chatTitle: defaultChat,
+          sender,
+          text: body,
+          timestampMs: fallbackTs + seq++ * 1000,
+        });
+      }
+    }
+
+    messages.sort((a, b) => a.timestampMs - b.timestampMs);
+    return { messages, skippedSystemLines: skippedSystem };
+  }
+
+  function importRealChatOnState(st, rawText, opts = {}) {
+    const batch = parseRealChatTranscript(rawText, opts);
+    let created = 0;
+    let updated = 0;
+    let reviews = 0;
+    let skipped = 0;
+    for (const msg of batch.messages) {
+      st.enabledApps.add(msg.appPackage);
+      if (!st.allowedChats.some((c) => c.toLowerCase() === msg.chatTitle.toLowerCase())) {
+        st.allowedChats.push(msg.chatTitle);
+      }
+      const out = processIncomingMessageOnState(st, msg, { bypassAppFilter: true });
+      if (out.kind === "CREATED") created++;
+      else if (out.kind === "UPDATED") updated++;
+      else if (out.kind === "REVIEW") reviews++;
+      else skipped++;
+    }
+    return { total: batch.messages.length, created, updated, reviews, skipped };
+  }
+
   // Expose testable core API for tests.html
   window.StillOnCore = {
     extractEvent,
@@ -1158,6 +1316,9 @@
     findUpcomingRemindersOnState,
     exportBackupJson,
     importBackupJsonOnState,
+    inferChatLabelFromFilename,
+    parseRealChatTranscript,
+    importRealChatOnState,
     formatDateLabel,
     formatTimeLabel,
     formatSchedule,
@@ -1996,6 +2157,52 @@
 
   document.getElementById("open-add-plan-btn").addEventListener("click", () => {
     openPlanFormDialog(null);
+  });
+
+  const openImportChatDialog = () => {
+    const dlg = document.getElementById("import-chat-dialog");
+    dlg.removeAttribute("data-closing");
+    dlg.showModal();
+  };
+  document.getElementById("open-import-chat-btn").addEventListener("click", openImportChatDialog);
+  document.getElementById("setup-import-chat-btn").addEventListener("click", openImportChatDialog);
+
+  document.getElementById("import-chat-file-input").addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const inferred = inferChatLabelFromFilename(file.name);
+    if (inferred) document.getElementById("import-chat-label").value = inferred;
+    if (/mac-messages/i.test(file.name)) {
+      document.getElementById("import-chat-app").value = "com.google.android.apps.messaging";
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      document.getElementById("import-chat-text").value = String(reader.result || "");
+      e.target.value = "";
+    };
+    reader.readAsText(file);
+  });
+
+  document.getElementById("import-chat-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const appPackage = document.getElementById("import-chat-app").value;
+    const chatTitle = document.getElementById("import-chat-label").value.trim() || "Imported Chat";
+    const rawText = document.getElementById("import-chat-text").value;
+    if (!rawText.trim()) return;
+    const stats = importRealChatOnState(state, rawText, { appPackage, chatTitle });
+    state.log.unshift({
+      chatTitle,
+      text: `Real chat import (${stats.total} messages)`,
+      label: `${stats.created} created, ${stats.updated} updated, ${stats.reviews} review`,
+    });
+    const statusEl = document.getElementById("real-import-status");
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.textContent = `Processed ${stats.total} messages: ${stats.created} created, ${stats.updated} updated, ${stats.reviews} review, ${stats.skipped} skipped.`;
+    }
+    document.getElementById("import-chat-text").value = "";
+    await closeTopLayer(document.getElementById("import-chat-dialog"));
+    render();
   });
 
   document.getElementById("detail-edit-btn").addEventListener("click", async () => {

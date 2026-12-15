@@ -17,6 +17,7 @@ import com.stillon.app.domain.extract.ExtractionResult
 import com.stillon.app.domain.extract.ExtractorSource
 import com.stillon.app.domain.extract.IncomingMessage
 import com.stillon.app.domain.extract.RuleBasedEventExtractor
+import com.stillon.app.domain.ingest.WhatsAppChatParser
 import com.stillon.app.domain.pipeline.CommitmentPipeline
 import com.stillon.app.domain.pipeline.PipelineOutcome
 import com.stillon.app.domain.summary.TodaySummaryBuilder
@@ -496,6 +497,57 @@ class EventExtractorAndPipelineTest {
     assertEquals("Hall B", restored.first().venue)
     val importedChanges = repo.historyFor(restored.first().id)
     assertTrue(importedChanges.size >= 3)
+  }
+
+  @Test
+  fun whatsAppChatParser_parsesAndroidIosAndMultilineRealExports() = runTest {
+    val rawExport =
+      """
+      14/12/2026, 9:00 am - Messages and calls are end-to-end encrypted. No one outside of this chat can read them.
+      [14/12/2026, 9:15:00\u202FAM] Dr. Priya: Project Review on Friday 10 AM
+      in Lab 1
+      14/12/2026, 5:30 pm - Karthik: <Media omitted>
+      14/12/2026, 6:05 pm - Karthik: Project Review shifted to Monday at Room 302
+      """
+        .trimIndent()
+        .replace("\\u202F", "\u202F")
+
+    assertEquals(
+      "CSE Final Year",
+      WhatsAppChatParser.inferChatLabelFromFilename("WhatsApp Chat with CSE Final Year.txt"),
+    )
+    assertEquals(null, WhatsAppChatParser.inferChatLabelFromFilename("_chat.txt"))
+
+    val batch = WhatsAppChatParser.parse(rawExport, "CSE Final Year", zoneId = zone)
+    assertEquals(2, batch.messages.size)
+    assertEquals("Dr. Priya", batch.messages[0].sender)
+    assertTrue(batch.messages[0].text.contains("in Lab 1"))
+    assertEquals("Karthik", batch.messages[1].sender)
+
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+    for (m in batch.messages) {
+      pipeline.processIncomingMessage(m)
+    }
+    assertEquals(1, repo.currentCommitments().size)
+    val c = repo.currentCommitments().first()
+    assertEquals("2026-12-21", c.dateIso)
+    assertEquals("Room 302", c.venue)
+    assertEquals(CommitmentStatus.CHANGED, c.status)
+  }
+
+  @Test
+  fun whatsAppChatParser_handlesPlainPastedMultiLineWithoutMerging() {
+    val pasted =
+      """
+      Review on Friday 10 AM
+      Review shifted to Monday
+      """
+        .trimIndent()
+    val batch = WhatsAppChatParser.parse(pasted, "Personal", fallbackTimestampMs = baseMondayMs, zoneId = zone)
+    assertEquals(2, batch.messages.size)
+    assertEquals("Review on Friday 10 AM", batch.messages[0].text)
+    assertEquals("Review shifted to Monday", batch.messages[1].text)
   }
 }
 

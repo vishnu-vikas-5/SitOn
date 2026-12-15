@@ -1185,6 +1185,10 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   cursor: pointer;
 }
 
+.nav-link-btn {
+  text-decoration: none;
+}
+
 .picker-trigger {
   cursor: pointer;
   font-variant-numeric: tabular-nums;
@@ -1499,6 +1503,91 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 .clock-num.is-selected {
   background: var(--burgundy);
   color: var(--butter);
+}
+
+/* Dedicated Download Page layout (strict 4-color StillOn palette) */
+.dl-layout {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.dl-hero {
+  gap: 0.9rem;
+}
+
+.dl-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.dl-hero-title {
+  margin: 0;
+  font-size: clamp(1.45rem, 2.7vw, 2.05rem);
+  line-height: 1.15;
+}
+
+.dl-hero-copy {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--burgundy);
+  line-height: 1.55;
+}
+
+.dl-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.dl-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (max-width: 960px) {
+  .dl-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dl-card {
+  justify-content: space-between;
+}
+
+.dl-steps {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  color: var(--burgundy);
+}
+
+.dl-steps code {
+  background: var(--sage);
+  border: 1px solid var(--burgundy);
+  border-radius: 5px;
+  padding: 0.08rem 0.35rem;
+  font-size: 0.8rem;
+}
+
+.dl-card-footer {
+  margin-top: auto;
+  padding-top: 0.35rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dl-card {
+    animation: stillon-rise-in 0.95s cubic-bezier(0.22, 1, 0.36, 1) calc(0.12s + var(--step, 0) * 180ms) both;
+  }
 }
 
 @media (forced-colors: active) {

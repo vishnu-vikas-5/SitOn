@@ -1,5 +1,6 @@
 package com.stillon.app
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -50,7 +51,8 @@ import com.stillon.app.ui.theme.SurfaceElevatedDark
 @Composable
 fun MainNavigation(
   pendingSharedText: String? = null,
-  onConsumeSharedText: () -> Unit = {},
+  pendingSharedFileUri: Uri? = null,
+  onConsumeShared: () -> Unit = {},
   viewModel: StillOnViewModel = viewModel(),
 ) {
   val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -149,31 +151,39 @@ fun MainNavigation(
       },
   )
 
-  if (!pendingSharedText.isNullOrBlank()) {
-    var selectedChat by remember(pendingSharedText) {
+  if (!pendingSharedText.isNullOrBlank() || pendingSharedFileUri != null) {
+    var selectedChat by remember(pendingSharedText, pendingSharedFileUri) {
       mutableStateOf(monitoredChats.firstOrNull()?.chatTitle ?: "Shared Chat")
     }
     AlertDialog(
-      onDismissRequest = onConsumeSharedText,
+      onDismissRequest = onConsumeShared,
       containerColor = SurfaceElevatedDark,
-      title = { Text("Import Shared Message") },
+      title = {
+        Text(if (pendingSharedFileUri != null) "Import Shared Chat Export" else "Import Shared Message")
+      },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
-            "For muted or unselected chats, pick which chat this message belongs to:",
+            if (pendingSharedFileUri != null) {
+              "Pick the group/chat label for this shared WhatsApp chat export:"
+            } else {
+              "For muted or unselected chats, pick which chat this message belongs to:"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Surface(
-            color = SurfaceDark,
-            shape = RoundedCornerShape(10.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, OutlineDark),
-          ) {
-            Text(
-              text = "\"$pendingSharedText\"",
-              modifier = Modifier.fillMaxWidth().padding(10.dp),
-              style = MaterialTheme.typography.bodySmall,
-            )
+          if (!pendingSharedText.isNullOrBlank()) {
+            Surface(
+              color = SurfaceDark,
+              shape = RoundedCornerShape(10.dp),
+              border = androidx.compose.foundation.BorderStroke(1.dp, OutlineDark),
+            ) {
+              Text(
+                text = "\"$pendingSharedText\"",
+                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                style = MaterialTheme.typography.bodySmall,
+              )
+            }
           }
           if (monitoredChats.isNotEmpty()) {
             FlowRow(
@@ -201,24 +211,36 @@ fun MainNavigation(
       confirmButton = {
         Button(
           onClick = {
-            viewModel.ingestSharedText(pendingSharedText, selectedChat) { outcome ->
-              if (outcome is PipelineOutcome.QueuedForReview) {
+            if (pendingSharedFileUri != null) {
+              viewModel.importRealChatFromUri(pendingSharedFileUri, selectedChat)
+              backStack.clear()
+              backStack.add(TodayRoute)
+            } else if (!pendingSharedText.isNullOrBlank()) {
+              if (pendingSharedText.contains('\n')) {
+                viewModel.importPastedRealMessages(pendingSharedText, selectedChat)
                 backStack.clear()
                 backStack.add(TodayRoute)
-                backStack.add(NeedsReviewRoute)
               } else {
-                backStack.clear()
-                backStack.add(TodayRoute)
+                viewModel.ingestSharedText(pendingSharedText, selectedChat) { outcome ->
+                  if (outcome is PipelineOutcome.QueuedForReview) {
+                    backStack.clear()
+                    backStack.add(TodayRoute)
+                    backStack.add(NeedsReviewRoute)
+                  } else {
+                    backStack.clear()
+                    backStack.add(TodayRoute)
+                  }
+                }
               }
             }
-            onConsumeSharedText()
+            onConsumeShared()
           }
         ) {
           Text("Extract & Track")
         }
       },
       dismissButton = {
-        TextButton(onClick = onConsumeSharedText) { Text("Cancel") }
+        TextButton(onClick = onConsumeShared) { Text("Cancel") }
       },
     )
   }
