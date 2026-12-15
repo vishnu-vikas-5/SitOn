@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none';">
+  <title>Clipboard Watcher Chat — StillOn</title>
+  <link rel="stylesheet" href="../web/styles.css">
+  <link rel="stylesheet" href="desktop-extra.css">
+</head>
+<body class="desktop-subwindow">
+  <main class="panel desktop-sub-panel">
+    <div class="desktop-sub-head">
+      <div>
+        <h1>Clipboard Chat Label</h1>
+        <p class="muted">Non-schedule clipboard text is discarded immediately in memory—never stored or logged.</p>
+      </div>
+      <button type="button" class="btn btn-secondary" id="cc-cancel">Cancel</button>
+    </div>
+
+    <form id="cc-form" class="message-form">
+      <div class="field">
+        <label for="cc-chat">Attach captured plans to chat</label>
+        <input id="cc-chat" name="chat" type="text" placeholder="e.g. CSE Final Year" required autofocus>
+      </div>
+      <div id="cc-chips" class="chip-row"></div>
+      <button type="submit" class="btn btn-primary full-width">Enable Clipboard Watcher</button>
+    </form>
+  </main>
+  <script defer src="clipboard-chat.js"></script>
+</body>
+</html>

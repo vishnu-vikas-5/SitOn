@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none';">
+  <title>Experimental Notification Probe — StillOn</title>
+  <link rel="stylesheet" href="../web/styles.css">
+  <link rel="stylesheet" href="desktop-extra.css">
+</head>
+<body class="desktop-subwindow">
+  <main class="panel desktop-sub-panel">
+    <div class="desktop-sub-head">
+      <div>
+        <h1>Experimental Notification Reader</h1>
+        <p class="muted">Experimental. May stop working after a macOS update. Requires Full Disk Access.</p>
+      </div>
+      <button type="button" class="btn btn-secondary" id="fda-close">Close</button>
+    </div>
+
+    <div id="fda-status-banner" class="desktop-status-box is-alert">Running Step 3.0 read-only probe…</div>
+
+    <dl class="probe-kv">
+      <dt>macOS Version</dt><dd id="probe-macos">—</dd>
+      <dt>DB Path Checked</dt><dd id="probe-path">—</dd>
+      <dt>Full Disk Access</dt><dd id="probe-fda">—</dd>
+      <dt>WhatsApp Preview Text</dt><dd id="probe-text">—</dd>
+      <dt>Plist Decoding</dt><dd id="probe-decode">—</dd>
+      <dt>Feature State</dt><dd id="probe-state">Disabled (Off by default)</dd>
+    </dl>
+
+    <section class="proof-box">
+      <strong>What Full Disk Access Is &amp; Exactly What StillOn Reads</strong>
+      <p class="muted">
+        macOS isolates the Notification Center database inside a protected container. StillOn never reads iMessage (<code>chat.db</code>) or other apps automatically here, and never scrapes screens. If enabled and permitted, a strictly read-only probe only checks rows from the notification store.
+      </p>
+      <p class="muted">
+        To grant FDA manually (optional): open <strong>System Settings → Privacy &amp; Security → Full Disk Access</strong>, click <strong>+</strong>, and select <strong>StillOn</strong>.
+      </p>
+    </section>
+
+    <div class="review-actions">
+      <button type="button" class="btn btn-secondary" id="fda-open-settings">Open Full Disk Access Settings</button>
+      <button type="button" class="btn btn-primary" id="fda-reprobe">Re-run Read-Only Probe</button>
+    </div>
+  </main>
+  <script defer src="fda-info.js"></script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none';">
+  <title>Quick Paste — StillOn</title>
+  <link rel="stylesheet" href="../web/styles.css">
+  <link rel="stylesheet" href="desktop-extra.css">
+</head>
+<body class="desktop-subwindow">
+  <main class="panel desktop-sub-panel">
+    <div class="desktop-sub-head">
+      <div>
+        <h1>Quick Paste</h1>
+        <p class="muted">Runs offline through StillOn's extractor &amp; allowlist</p>
+      </div>
+      <button type="button" class="btn btn-secondary" id="qp-close">Close</button>
+    </div>
+
+    <form id="qp-form" class="message-form">
+      <div class="form-row">
+        <div class="field">
+          <label for="qp-app">App</label>
+          <select id="qp-app" name="app">
+            <option value="com.whatsapp">WhatsApp</option>
+            <option value="org.telegram.messenger">Telegram</option>
+            <option value="com.google.android.apps.messaging">Messages</option>
+            <option value="com.Slack">Slack</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="qp-chat">Chat</label>
+          <input id="qp-chat" name="chat" type="text" value="CSE Final Year" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="qp-sender">Sender</label>
+        <input id="qp-sender" name="sender" type="text" value="Friend" required>
+      </div>
+      <div class="field">
+        <label for="qp-text">Message text</label>
+        <textarea id="qp-text" name="text" rows="4" placeholder="Paste message here, e.g. Review shifted to Monday 10 AM" required autofocus></textarea>
+      </div>
+      <div id="qp-result" class="desktop-status-box" hidden role="status" aria-live="polite"></div>
+      <button type="submit" class="btn btn-primary full-width">Send Through Pipeline</button>
+    </form>
+  </main>
+  <script defer src="quick-paste.js"></script>
+</body>
+</html>
