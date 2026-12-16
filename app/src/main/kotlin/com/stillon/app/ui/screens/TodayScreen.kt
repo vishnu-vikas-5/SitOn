@@ -5,6 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
@@ -35,8 +40,10 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.DisposableEffect
 import com.stillon.app.domain.voice.OnDeviceVoiceQueryHelper
+import com.stillon.app.notifications.NotificationAccessHelper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,13 +78,19 @@ import com.stillon.app.data.local.CommitmentStatus
 import com.stillon.app.domain.extract.ModelStatus
 import com.stillon.app.domain.pipeline.CommitmentPipeline
 import com.stillon.app.ui.StillOnViewModel
+import com.stillon.app.ui.components.StillOnDateTimePickerDialog
+import com.stillon.app.ui.components.stillOnNeoShadow
 import com.stillon.app.ui.theme.AccentMint
 import com.stillon.app.ui.theme.AccentMintContainer
+import com.stillon.app.ui.theme.BurgundyInk
+import com.stillon.app.ui.theme.ButterSurface
 import com.stillon.app.ui.theme.CancelledRed
 import com.stillon.app.ui.theme.CancelledRedContainer
 import com.stillon.app.ui.theme.ChangedAmber
 import com.stillon.app.ui.theme.ChangedAmberContainer
+import com.stillon.app.ui.theme.CoralAccent
 import com.stillon.app.ui.theme.OutlineDark
+import com.stillon.app.ui.theme.SageCanvas
 import com.stillon.app.ui.theme.SurfaceDark
 import com.stillon.app.ui.theme.SurfaceElevatedDark
 
@@ -145,55 +158,79 @@ fun TodayScreen(
   val changedCount = commitments.count { it.status == CommitmentStatus.CHANGED }
 
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
+    containerColor = Color.Transparent,
     bottomBar = bottomBar,
     floatingActionButton = {
       FloatingActionButton(
         onClick = { showAddDialog = true },
-        containerColor = AccentMint,
-        contentColor = SurfaceDark,
+        containerColor = BurgundyInk,
+        contentColor = ButterSurface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.stillOnNeoShadow(16.dp, 4.dp),
       ) {
         Icon(Icons.Rounded.Add, contentDescription = "Add commitment manually")
       }
     },
     topBar = {
       TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceDark),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         title = {
-          Column(
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier =
               Modifier.combinedClickable(
                 onClick = {},
                 onLongClick = onOpenDemoMode,
-              )
+              ),
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Text("StillOn", fontWeight = FontWeight.Bold)
-              Spacer(Modifier.width(8.dp))
-              Surface(
-                color = AccentMintContainer,
-                shape = RoundedCornerShape(6.dp),
-              ) {
-                Text(
-                  text = if (modelStatus is ModelStatus.Ready) "GEMMA" else "OFFLINE",
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                  style = MaterialTheme.typography.labelSmall,
-                  color = AccentMint,
-                  fontWeight = FontWeight.Bold,
-                )
-              }
+            Box(
+              modifier =
+                Modifier.size(36.dp)
+                  .stillOnNeoShadow(cornerRadius = 10.dp, offsetDp = 2.dp)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(ButterSurface)
+                  .border(1.5.dp, BurgundyInk, RoundedCornerShape(10.dp)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = "S",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = BurgundyInk,
+              )
             }
-            Text(
-              if (changedCount > 0) "$changedCount plan change${if (changedCount == 1) "" else "s"} tracked"
-              else "Hold title for Demo Mode",
-              style = MaterialTheme.typography.labelSmall,
-              color = if (changedCount > 0) ChangedAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(Modifier.width(10.dp))
+            Column {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("StillOn", fontWeight = FontWeight.ExtraBold, color = BurgundyInk)
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                  color = ButterSurface,
+                  border = BorderStroke(1.dp, BurgundyInk),
+                  shape = RoundedCornerShape(6.dp),
+                ) {
+                  Text(
+                    text = if (modelStatus is ModelStatus.Ready) "GEMMA" else "OFFLINE",
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BurgundyInk,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+              Text(
+                if (changedCount > 0) "$changedCount plan change${if (changedCount == 1) "" else "s"} tracked"
+                else "100% local & offline • Hold for Demo",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (changedCount > 0) CoralAccent else BurgundyInk.copy(alpha = 0.78f),
+                fontWeight = if (changedCount > 0) FontWeight.Bold else FontWeight.Medium,
+              )
+            }
           }
         },
         actions = {
           IconButton(onClick = onOpenOnboarding) {
-            Icon(Icons.Rounded.Settings, contentDescription = "Setup & Filters")
+            Icon(Icons.Rounded.Settings, contentDescription = "Setup & Filters", tint = BurgundyInk)
           }
         },
       )
@@ -206,34 +243,53 @@ fun TodayScreen(
     ) {
       if (!accessGranted) {
         item {
-          Surface(
-            color = ChangedAmberContainer,
-            border = BorderStroke(1.dp, ChangedAmber.copy(alpha = 0.4f)),
+          Card(
+            modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+            colors = CardDefaults.cardColors(containerColor = ButterSurface),
+            border = BorderStroke(1.5.dp, CoralAccent),
             shape = RoundedCornerShape(14.dp),
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Text(
-                "Notification access is off. Enable it or use Demo Mode.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ChangedAmber,
-                modifier = Modifier.weight(1f),
+                "Notification access is off",
+                style = MaterialTheme.typography.titleSmall,
+                color = CoralAccent,
+                fontWeight = FontWeight.ExtraBold,
               )
-              Spacer(Modifier.width(8.dp))
-              OutlinedButton(onClick = onOpenOnboarding) {
-                Text("Setup")
+              Text(
+                "Seeing \"App was denied access\"? Tap App Info -> ⋮ menu (top-right) -> Allow restricted settings, then enable Notification Access in Setup.",
+                style = MaterialTheme.typography.bodySmall,
+                color = BurgundyInk,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                  onClick = { NotificationAccessHelper.openAppInfoSettings(context) },
+                  colors = ButtonDefaults.outlinedButtonColors(containerColor = SageCanvas, contentColor = BurgundyInk),
+                  border = BorderStroke(1.5.dp, BurgundyInk),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text("Open App Info", fontWeight = FontWeight.Bold)
+                }
+                Button(
+                  onClick = onOpenOnboarding,
+                  colors = ButtonDefaults.buttonColors(containerColor = BurgundyInk, contentColor = ButterSurface),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text("Setup", fontWeight = FontWeight.Bold)
+                }
               }
             }
           }
         }
       } else if (settings.filterChatsStrictly && monitoredChats.isEmpty()) {
         item {
-          Surface(
-            color = ChangedAmberContainer,
-            border = BorderStroke(1.dp, ChangedAmber.copy(alpha = 0.45f)),
+          Card(
+            modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+            colors = CardDefaults.cardColors(containerColor = ButterSurface),
+            border = BorderStroke(1.5.dp, CoralAccent),
             shape = RoundedCornerShape(14.dp),
           ) {
             Column(
@@ -243,14 +299,22 @@ fun TodayScreen(
               Text(
                 "Strict chat filter is ON with 0 chats selected — live notifications are ignored until you add chat names or allow all chats.",
                 style = MaterialTheme.typography.bodySmall,
-                color = ChangedAmber,
+                color = CoralAccent,
+                fontWeight = FontWeight.Medium,
               )
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { viewModel.setFilterChatsStrictly(false) }) {
-                  Text("Allow All Chats")
+                Button(
+                  onClick = { viewModel.setFilterChatsStrictly(false) },
+                  colors = ButtonDefaults.buttonColors(containerColor = BurgundyInk, contentColor = ButterSurface),
+                ) {
+                  Text("Allow All Chats", fontWeight = FontWeight.Bold)
                 }
-                OutlinedButton(onClick = onOpenOnboarding) {
-                  Text("Add Chats")
+                OutlinedButton(
+                  onClick = onOpenOnboarding,
+                  colors = ButtonDefaults.outlinedButtonColors(containerColor = SageCanvas, contentColor = BurgundyInk),
+                  border = BorderStroke(1.5.dp, BurgundyInk),
+                ) {
+                  Text("Add Chats", fontWeight = FontWeight.Bold)
                 }
               }
             }
@@ -261,9 +325,10 @@ fun TodayScreen(
       if (!chatImportStatus.isNullOrBlank()) {
         item {
           Surface(
-            color = AccentMintContainer,
-            border = BorderStroke(1.dp, AccentMint.copy(alpha = 0.4f)),
+            color = ButterSurface,
+            border = BorderStroke(1.5.dp, BurgundyInk),
             shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().stillOnNeoShadow(12.dp, 3.dp),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -273,10 +338,10 @@ fun TodayScreen(
               Text(
                 chatImportStatus.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
-                color = AccentMint,
+                color = BurgundyInk,
                 modifier = Modifier.weight(1f),
               )
-              TextButton(onClick = { viewModel.clearChatImportStatus() }) { Text("OK") }
+              TextButton(onClick = { viewModel.clearChatImportStatus() }) { Text("OK", fontWeight = FontWeight.Bold) }
             }
           }
         }
@@ -284,8 +349,9 @@ fun TodayScreen(
 
       item {
         Card(
-          colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-          border = BorderStroke(1.dp, AccentMint.copy(alpha = 0.35f)),
+          modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+          colors = CardDefaults.cardColors(containerColor = ButterSurface),
+          border = BorderStroke(1.5.dp, BurgundyInk),
           shape = RoundedCornerShape(14.dp),
         ) {
           Column(
@@ -362,35 +428,42 @@ fun TodayScreen(
         item {
           Card(
             onClick = onOpenNeedsReview,
-            colors = CardDefaults.cardColors(containerColor = ChangedAmberContainer),
-            border = BorderStroke(1.dp, ChangedAmber.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+            colors = CardDefaults.cardColors(containerColor = ButterSurface),
+            border = BorderStroke(1.5.dp, CoralAccent),
             shape = RoundedCornerShape(14.dp),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth().padding(14.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = ChangedAmber)
+              Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = CoralAccent)
               Spacer(Modifier.width(10.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
                   "$openReviewCount uncertain update${if (openReviewCount == 1) "" else "s"}",
                   style = MaterialTheme.typography.titleSmall,
-                  color = ChangedAmber,
-                  fontWeight = FontWeight.Bold,
+                  color = BurgundyInk,
+                  fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                  "Review before StillOn applies changes",
+                  "StillOn never overwrites silently when a match is ambiguous.",
                   style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurface,
+                  color = BurgundyInk.copy(alpha = 0.8f),
                 )
               }
-              Text(
-                "Review →",
-                style = MaterialTheme.typography.labelLarge,
-                color = ChangedAmber,
-                fontWeight = FontWeight.Bold,
-              )
+              Surface(
+                color = BurgundyInk,
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text(
+                  "Review →",
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  style = MaterialTheme.typography.labelLarge,
+                  color = ButterSurface,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
             }
           }
         }
@@ -409,12 +482,22 @@ fun TodayScreen(
             FilterChip(
               selected = selectedFilter == filter,
               onClick = { selectedFilter = filter },
-              label = { Text("${filter.label} ($count)") },
+              label = { Text("${filter.label} ($count)", fontWeight = FontWeight.Bold) },
               colors =
                 FilterChipDefaults.filterChipColors(
-                  selectedContainerColor = AccentMintContainer,
-                  selectedLabelColor = AccentMint,
+                  containerColor = ButterSurface,
+                  labelColor = BurgundyInk,
+                  selectedContainerColor = BurgundyInk,
+                  selectedLabelColor = ButterSurface,
                 ),
+              border = FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = selectedFilter == filter,
+                borderColor = BurgundyInk,
+                selectedBorderColor = BurgundyInk,
+                borderWidth = 1.5.dp,
+              ),
+              shape = RoundedCornerShape(20.dp),
             )
           }
         }
@@ -437,12 +520,14 @@ fun TodayScreen(
       var timeInput by remember { mutableStateOf("") }
       var venueInput by remember { mutableStateOf("") }
       var chatInput by remember { mutableStateOf("Personal") }
+      var showDateTimePicker by remember { mutableStateOf(false) }
+
       AlertDialog(
         onDismissRequest = { showAddDialog = false },
-        containerColor = SurfaceElevatedDark,
-        title = { Text("Add Commitment") },
+        containerColor = ButterSurface,
+        title = { Text("Add Commitment", fontWeight = FontWeight.ExtraBold, color = BurgundyInk) },
         text = {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
               value = titleInput,
               onValueChange = { titleInput = it },
@@ -450,20 +535,41 @@ fun TodayScreen(
               singleLine = true,
               modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-              value = dateInput,
-              onValueChange = { dateInput = it },
-              label = { Text("Date (YYYY-MM-DD, optional)") },
-              singleLine = true,
-              modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-              value = timeInput,
-              onValueChange = { timeInput = it },
-              label = { Text("Time (HH:mm, optional)") },
-              singleLine = true,
-              modifier = Modifier.fillMaxWidth(),
-            )
+            Surface(
+              color = SageCanvas,
+              border = BorderStroke(1.5.dp, BurgundyInk),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.fillMaxWidth().clickable { showDateTimePicker = true },
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column {
+                  Text(
+                    "Date & Time (Calendar -> Clock)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BurgundyInk.copy(alpha = 0.78f),
+                  )
+                  Text(
+                    text =
+                      if (dateInput.isBlank() && timeInput.isBlank()) "Tap to pick date & clock time"
+                      else buildString {
+                        if (dateInput.isNotBlank()) append(CommitmentPipeline.formatDateLabel(dateInput))
+                        if (timeInput.isNotBlank()) {
+                          if (isNotEmpty()) append(" • ")
+                          append(CommitmentPipeline.formatTimeLabel(timeInput))
+                        }
+                      },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = BurgundyInk,
+                  )
+                }
+                Icon(Icons.Rounded.CalendarToday, contentDescription = "Pick date and time", tint = BurgundyInk)
+              }
+            }
             OutlinedTextField(
               value = venueInput,
               onValueChange = { venueInput = it },
@@ -493,15 +599,34 @@ fun TodayScreen(
                 )
                 showAddDialog = false
               }
-            }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = BurgundyInk, contentColor = ButterSurface),
           ) {
-            Text("Add")
+            Text("Add", fontWeight = FontWeight.Bold)
           }
         },
         dismissButton = {
-          TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+          TextButton(onClick = { showAddDialog = false }) { Text("Cancel", fontWeight = FontWeight.Bold) }
         },
       )
+
+      if (showDateTimePicker) {
+        StillOnDateTimePickerDialog(
+          initialDateIso = dateInput.ifBlank { null },
+          initialTime24 = timeInput.ifBlank { null },
+          onDismiss = { showDateTimePicker = false },
+          onConfirm = { pickedDate, pickedTime ->
+            dateInput = pickedDate
+            timeInput = pickedTime
+            showDateTimePicker = false
+          },
+          onClear = {
+            dateInput = ""
+            timeInput = ""
+            showDateTimePicker = false
+          },
+        )
+      }
     }
   }
 }
@@ -512,15 +637,15 @@ private fun CommitmentCard(item: CommitmentEntity, onClick: () -> Unit) {
   val isCancelled = item.status == CommitmentStatus.CANCELLED
   val borderColor =
     when (item.status) {
-      CommitmentStatus.CHANGED -> ChangedAmber.copy(alpha = 0.65f)
-      CommitmentStatus.CANCELLED -> CancelledRed.copy(alpha = 0.55f)
-      CommitmentStatus.ACTIVE -> OutlineDark
+      CommitmentStatus.CANCELLED -> CoralAccent
+      else -> BurgundyInk
     }
 
   Card(
     onClick = onClick,
-    colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-    border = BorderStroke(1.dp, borderColor),
+    modifier = Modifier.fillMaxWidth().stillOnNeoShadow(shadowColor = borderColor),
+    colors = CardDefaults.cardColors(containerColor = ButterSurface),
+    border = BorderStroke(1.5.dp, borderColor),
     shape = RoundedCornerShape(16.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -641,17 +766,21 @@ fun StatusBadge(status: CommitmentStatus, changeCount: Int) {
       CommitmentStatus.CHANGED ->
         Quad(
           if (changeCount > 1) "Changed ×$changeCount" else "Changed",
-          ChangedAmberContainer,
-          ChangedAmber,
+          SageCanvas,
+          BurgundyInk,
           Icons.Rounded.SwapHoriz,
         )
       CommitmentStatus.CANCELLED ->
-        Quad("Cancelled", CancelledRedContainer, CancelledRed, Icons.Rounded.Cancel)
+        Quad("Cancelled", CoralAccent, ButterSurface, Icons.Rounded.Cancel)
       CommitmentStatus.ACTIVE ->
-        Quad("On Track", AccentMintContainer, AccentMint, Icons.Rounded.CheckCircle)
+        Quad("On Track", SageCanvas, BurgundyInk, Icons.Rounded.CheckCircle)
     }
 
-  Surface(color = bg, shape = RoundedCornerShape(8.dp)) {
+  Surface(
+    color = bg,
+    border = BorderStroke(1.dp, BurgundyInk),
+    shape = RoundedCornerShape(8.dp),
+  ) {
     Row(
       modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -665,27 +794,35 @@ fun StatusBadge(status: CommitmentStatus, changeCount: Int) {
 
 @Composable
 private fun EmptyTodayState(onOpenDemoMode: () -> Unit) {
-  Box(
-    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-    contentAlignment = Alignment.Center,
+  Card(
+    modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+    colors = CardDefaults.cardColors(containerColor = ButterSurface),
+    border = BorderStroke(1.5.dp, BurgundyInk),
+    shape = RoundedCornerShape(16.dp),
   ) {
     Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Text(
         "No commitments tracked yet",
         style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.ExtraBold,
+        color = BurgundyInk,
       )
       Text(
         "StillOn listens silently to your selected chats and highlights when plans shift, move, or cancel.",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = BurgundyInk.copy(alpha = 0.8f),
       )
-      Spacer(Modifier.height(6.dp))
-      OutlinedButton(onClick = onOpenDemoMode) {
-        Text("Open Demo Injector")
+      Spacer(Modifier.height(4.dp))
+      OutlinedButton(
+        onClick = onOpenDemoMode,
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = SageCanvas, contentColor = BurgundyInk),
+        border = BorderStroke(1.5.dp, BurgundyInk),
+      ) {
+        Text("Open Demo Injector", fontWeight = FontWeight.Bold)
       }
     }
   }

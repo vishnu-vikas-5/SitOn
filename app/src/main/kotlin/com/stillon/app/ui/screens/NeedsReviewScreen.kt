@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,10 +48,15 @@ import com.stillon.app.data.local.CommitmentStatus
 import com.stillon.app.data.local.PendingReviewEntity
 import com.stillon.app.domain.pipeline.CommitmentPipeline
 import com.stillon.app.ui.StillOnViewModel
+import com.stillon.app.ui.components.stillOnNeoShadow
 import com.stillon.app.ui.theme.AccentMint
+import com.stillon.app.ui.theme.BurgundyInk
+import com.stillon.app.ui.theme.ButterSurface
 import com.stillon.app.ui.theme.ChangedAmber
 import com.stillon.app.ui.theme.ChangedAmberContainer
+import com.stillon.app.ui.theme.CoralAccent
 import com.stillon.app.ui.theme.OutlineDark
+import com.stillon.app.ui.theme.SageCanvas
 import com.stillon.app.ui.theme.SurfaceDark
 import com.stillon.app.ui.theme.SurfaceElevatedDark
 
@@ -64,18 +70,18 @@ fun NeedsReviewScreen(
   val commitments by viewModel.commitments.collectAsStateWithLifecycle()
 
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
+    containerColor = Color.Transparent,
     bottomBar = bottomBar,
     topBar = {
       TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceDark),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         title = {
           Column {
-            Text("Needs Review", fontWeight = FontWeight.Bold)
+            Text("Needs Review", fontWeight = FontWeight.ExtraBold, color = BurgundyInk)
             Text(
               "Uncertain or conflicting updates wait for your confirmation",
               style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              color = BurgundyInk.copy(alpha = 0.78f),
             )
           }
         },
@@ -87,17 +93,25 @@ fun NeedsReviewScreen(
         modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
         contentAlignment = Alignment.Center,
       ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+        Card(
+          modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+          colors = CardDefaults.cardColors(containerColor = ButterSurface),
+          border = BorderStroke(1.5.dp, BurgundyInk),
+          shape = RoundedCornerShape(16.dp),
         ) {
-          Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = AccentMint)
-          Text("All clear", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          Text(
-            "No uncertain or conflicting messages right now.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BurgundyInk)
+            Text("All clear", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = BurgundyInk)
+            Text(
+              "No uncertain or conflicting messages right now.",
+              style = MaterialTheme.typography.bodySmall,
+              color = BurgundyInk.copy(alpha = 0.78f),
+            )
+          }
         }
       }
       return@Scaffold
@@ -139,40 +153,47 @@ private fun ReviewCard(
   onDismiss: () -> Unit,
 ) {
   Card(
-    colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-    border = BorderStroke(1.dp, ChangedAmber.copy(alpha = 0.6f)),
+    modifier = Modifier.fillMaxWidth().stillOnNeoShadow(shadowColor = CoralAccent),
+    colors = CardDefaults.cardColors(containerColor = ButterSurface),
+    border = BorderStroke(1.5.dp, CoralAccent),
     shape = RoundedCornerShape(16.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = ChangedAmber)
+        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = CoralAccent)
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
           Text(
             review.suggestedTitle,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
+            color = BurgundyInk,
           )
           Text(
             "${appDisplayLabel(review.appPackage)} • ${review.chatLabel} • ${formatTimestamp(review.messageTimestamp)}",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = BurgundyInk.copy(alpha = 0.78f),
           )
         }
       }
 
-      Surface(color = ChangedAmberContainer, shape = RoundedCornerShape(8.dp)) {
+      Surface(
+        color = SageCanvas,
+        border = BorderStroke(1.dp, BurgundyInk),
+        shape = RoundedCornerShape(8.dp),
+      ) {
         Text(
           text = review.reason,
           modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
           style = MaterialTheme.typography.labelMedium,
-          color = ChangedAmber,
+          fontWeight = FontWeight.Bold,
+          color = CoralAccent,
         )
       }
 
       Surface(
-        color = SurfaceDark,
-        border = BorderStroke(1.dp, OutlineDark),
+        color = SageCanvas,
+        border = BorderStroke(1.dp, BurgundyInk),
         shape = RoundedCornerShape(10.dp),
       ) {
         Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -215,13 +236,17 @@ private fun ReviewCard(
             if (isPrimary) {
               Button(
                 onClick = { onConfirmExisting(candidate.id) },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentMint),
+                colors = ButtonDefaults.buttonColors(containerColor = BurgundyInk, contentColor = ButterSurface),
               ) {
                 Text("Update \"${candidate.title}\"", fontWeight = FontWeight.Bold)
               }
             } else {
-              OutlinedButton(onClick = { onConfirmExisting(candidate.id) }) {
-                Text("Update \"${candidate.title}\"")
+              OutlinedButton(
+                onClick = { onConfirmExisting(candidate.id) },
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = SageCanvas, contentColor = BurgundyInk),
+                border = BorderStroke(1.5.dp, BurgundyInk),
+              ) {
+                Text("Update \"${candidate.title}\"", fontWeight = FontWeight.Bold)
               }
             }
           }
@@ -233,11 +258,15 @@ private fun ReviewCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        OutlinedButton(onClick = onCreateNew) {
-          Text("Create New")
+        OutlinedButton(
+          onClick = onCreateNew,
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = SageCanvas, contentColor = BurgundyInk),
+          border = BorderStroke(1.5.dp, BurgundyInk),
+        ) {
+          Text("Create New", fontWeight = FontWeight.Bold)
         }
         TextButton(onClick = onDismiss) {
-          Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text("Dismiss", color = CoralAccent, fontWeight = FontWeight.Bold)
         }
       }
     }

@@ -5,7 +5,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -66,13 +71,18 @@ import com.stillon.app.domain.voice.OnDeviceVoiceQueryHelper
 import com.stillon.app.notifications.NotificationAccessHelper
 import com.stillon.app.notifications.ReminderScheduler
 import com.stillon.app.ui.StillOnViewModel
+import com.stillon.app.ui.components.stillOnNeoShadow
 import com.stillon.app.ui.theme.AccentMint
 import com.stillon.app.ui.theme.AccentMintContainer
+import com.stillon.app.ui.theme.BurgundyInk
+import com.stillon.app.ui.theme.ButterSurface
 import com.stillon.app.ui.theme.CancelledRed
 import com.stillon.app.ui.theme.CancelledRedContainer
 import com.stillon.app.ui.theme.ChangedAmber
 import com.stillon.app.ui.theme.ChangedAmberContainer
+import com.stillon.app.ui.theme.CoralAccent
 import com.stillon.app.ui.theme.OutlineDark
+import com.stillon.app.ui.theme.SageCanvas
 import com.stillon.app.ui.theme.SurfaceDark
 import com.stillon.app.ui.theme.SurfaceElevatedDark
 
@@ -141,27 +151,47 @@ fun OnboardingScreen(
     }
 
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
+    containerColor = Color.Transparent,
     topBar = {
       TopAppBar(
         title = {
-          Column {
-            Text("StillOn Setup", fontWeight = FontWeight.Bold)
-            Text(
-              "100% on-device • Zero internet permission",
-              style = MaterialTheme.typography.labelSmall,
-              color = AccentMint,
-            )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+              modifier =
+                Modifier.size(36.dp)
+                  .stillOnNeoShadow(cornerRadius = 10.dp, offsetDp = 2.dp)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(ButterSurface)
+                  .border(1.5.dp, BurgundyInk, RoundedCornerShape(10.dp)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = "S",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = BurgundyInk,
+              )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+              Text("StillOn Setup", fontWeight = FontWeight.ExtraBold, color = BurgundyInk)
+              Text(
+                "100% on-device • Zero internet permission",
+                style = MaterialTheme.typography.labelSmall,
+                color = BurgundyInk.copy(alpha = 0.78f),
+              )
+            }
           }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceDark),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         actions = {
           OutlinedButton(
             onClick = onOpenDemo,
-            border = BorderStroke(1.dp, OutlineDark),
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = ButterSurface, contentColor = BurgundyInk),
+            border = BorderStroke(1.5.dp, BurgundyInk),
             modifier = Modifier.padding(end = 12.dp),
           ) {
-            Text("Demo", style = MaterialTheme.typography.labelMedium)
+            Text("Demo", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
           }
         },
       )
@@ -177,8 +207,9 @@ fun OnboardingScreen(
     ) {
       // 1. Privacy & Notification Access Card
       Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-        border = BorderStroke(1.dp, if (granted) AccentMint.copy(alpha = 0.5f) else OutlineDark),
+        modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+        colors = CardDefaults.cardColors(containerColor = ButterSurface),
+        border = BorderStroke(1.5.dp, BurgundyInk),
         shape = RoundedCornerShape(16.dp),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -186,14 +217,14 @@ fun OnboardingScreen(
             Icon(
               imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive,
               contentDescription = null,
-              tint = if (granted) AccentMint else ChangedAmber,
+              tint = if (granted) BurgundyInk else CoralAccent,
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 "Notification Access",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.ExtraBold,
               )
               Text(
                 if (granted) "Enabled — reading only selected apps & chats"
@@ -205,7 +236,8 @@ fun OnboardingScreen(
           }
 
           Surface(
-            color = if (granted) AccentMintContainer else ChangedAmberContainer,
+            color = SageCanvas,
+            border = BorderStroke(1.dp, BurgundyInk.copy(alpha = 0.45f)),
             shape = RoundedCornerShape(10.dp),
           ) {
             Row(
@@ -215,14 +247,14 @@ fun OnboardingScreen(
               Icon(
                 Icons.Rounded.Lock,
                 contentDescription = null,
-                tint = if (granted) AccentMint else ChangedAmber,
+                tint = BurgundyInk,
                 modifier = Modifier.size(16.dp),
               )
               Spacer(Modifier.width(8.dp))
               Text(
                 "All parsing stays on this phone. StillOn has no network permission.",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (granted) AccentMint else ChangedAmber,
+                color = BurgundyInk,
               )
             }
           }
@@ -231,20 +263,70 @@ fun OnboardingScreen(
             onClick = { NotificationAccessHelper.openNotificationAccessSettings(context) },
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = if (granted) SurfaceDark else AccentMint,
-                contentColor = if (granted) AccentMint else MaterialTheme.colorScheme.onPrimary,
+                containerColor = if (granted) SageCanvas else BurgundyInk,
+                contentColor = if (granted) BurgundyInk else ButterSurface,
               ),
+            border = BorderStroke(1.5.dp, BurgundyInk),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Text(if (granted) "Manage Notification Access" else "Grant Notification Access")
+            Text(
+              if (granted) "Manage Notification Access" else "Grant Notification Access",
+              fontWeight = FontWeight.Bold,
+            )
+          }
+
+          if (!granted) {
+            Surface(
+              color = SageCanvas,
+              border = BorderStroke(1.5.dp, CoralAccent),
+              shape = RoundedCornerShape(12.dp),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Text(
+                  "Seeing \"App was denied access\"?",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.ExtraBold,
+                  color = CoralAccent,
+                )
+                Text(
+                  "Android 13+ locks Notification Access for direct APK installs until you allow restricted settings:",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = BurgundyInk,
+                )
+                Text(
+                  "1. Tap \"Open App Info\" below.\n" +
+                    "2. Tap ⋮ (top-right) -> \"Allow restricted settings\" (on Xiaomi/HyperOS, toggle it at the bottom of App Info).\n" +
+                    "3. Return here and tap \"Grant Notification Access\".",
+                  style = MaterialTheme.typography.bodySmall,
+                  fontWeight = FontWeight.Medium,
+                  color = BurgundyInk,
+                )
+                OutlinedButton(
+                  onClick = { NotificationAccessHelper.openAppInfoSettings(context) },
+                  colors =
+                    ButtonDefaults.outlinedButtonColors(
+                      containerColor = ButterSurface,
+                      contentColor = BurgundyInk,
+                    ),
+                  border = BorderStroke(1.5.dp, BurgundyInk),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text("Open App Info (Unlock Restricted Settings)", fontWeight = FontWeight.Bold)
+                }
+              }
+            }
           }
         }
       }
 
       // 2. Monitored Apps
       Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-        border = BorderStroke(1.dp, OutlineDark),
+        modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+        colors = CardDefaults.cardColors(containerColor = ButterSurface),
+        border = BorderStroke(1.5.dp, BurgundyInk),
         shape = RoundedCornerShape(16.dp),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -266,12 +348,21 @@ fun OnboardingScreen(
               FilterChip(
                 selected = app.enabled,
                 onClick = { viewModel.setAppEnabled(app, !app.enabled) },
-                label = { Text(app.displayName) },
+                label = { Text(app.displayName, fontWeight = FontWeight.Bold) },
                 colors =
                   FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = AccentMintContainer,
-                    selectedLabelColor = AccentMint,
+                    containerColor = SageCanvas,
+                    labelColor = BurgundyInk,
+                    selectedContainerColor = BurgundyInk,
+                    selectedLabelColor = ButterSurface,
                   ),
+                border = FilterChipDefaults.filterChipBorder(
+                  enabled = true,
+                  selected = app.enabled,
+                  borderColor = BurgundyInk,
+                  selectedBorderColor = BurgundyInk,
+                  borderWidth = 1.dp,
+                ),
               )
             }
           }
@@ -280,8 +371,9 @@ fun OnboardingScreen(
 
       // 3. Monitored Chats
       Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-        border = BorderStroke(1.dp, OutlineDark),
+        modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+        colors = CardDefaults.cardColors(containerColor = ButterSurface),
+        border = BorderStroke(1.5.dp, BurgundyInk),
         shape = RoundedCornerShape(16.dp),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -380,8 +472,9 @@ fun OnboardingScreen(
 
       // 4. On-Device LiteRT-LM Model (Sideloaded)
       Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-        border = BorderStroke(1.dp, OutlineDark),
+        modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+        colors = CardDefaults.cardColors(containerColor = ButterSurface),
+        border = BorderStroke(1.5.dp, BurgundyInk),
         shape = RoundedCornerShape(16.dp),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -464,8 +557,9 @@ fun OnboardingScreen(
       }
 
       Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-        border = BorderStroke(1.dp, OutlineDark),
+        modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+        colors = CardDefaults.cardColors(containerColor = ButterSurface),
+        border = BorderStroke(1.5.dp, BurgundyInk),
         shape = RoundedCornerShape(16.dp),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -507,8 +601,9 @@ fun OnboardingScreen(
       }
 
       Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-        border = BorderStroke(1.dp, OutlineDark),
+        modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+        colors = CardDefaults.cardColors(containerColor = ButterSurface),
+        border = BorderStroke(1.5.dp, BurgundyInk),
         shape = RoundedCornerShape(16.dp),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -553,8 +648,9 @@ fun OnboardingScreen(
       }
 
       Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-        border = BorderStroke(1.dp, AccentMint.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+        colors = CardDefaults.cardColors(containerColor = ButterSurface),
+        border = BorderStroke(1.5.dp, BurgundyInk),
         shape = RoundedCornerShape(16.dp),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -599,8 +695,9 @@ fun OnboardingScreen(
       }
 
       Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-        border = BorderStroke(1.dp, OutlineDark),
+        modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+        colors = CardDefaults.cardColors(containerColor = ButterSurface),
+        border = BorderStroke(1.5.dp, BurgundyInk),
         shape = RoundedCornerShape(16.dp),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -667,10 +764,11 @@ fun OnboardingScreen(
           viewModel.completeOnboarding()
           onContinue()
         },
-        modifier = Modifier.fillMaxWidth().height(52.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = BurgundyInk, contentColor = ButterSurface),
+        modifier = Modifier.fillMaxWidth().height(52.dp).stillOnNeoShadow(14.dp, 4.dp),
         shape = RoundedCornerShape(14.dp),
       ) {
-        Text("Open Today", fontWeight = FontWeight.Bold)
+        Text("Open Today", fontWeight = FontWeight.ExtraBold)
       }
 
       Spacer(Modifier.height(12.dp))

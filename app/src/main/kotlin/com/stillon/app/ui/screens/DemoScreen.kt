@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,14 +39,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stillon.app.domain.extract.IncomingMessage
 import com.stillon.app.ui.StillOnViewModel
+import com.stillon.app.ui.components.stillOnNeoShadow
 import com.stillon.app.ui.theme.AccentMint
+import com.stillon.app.ui.theme.BurgundyInk
+import com.stillon.app.ui.theme.ButterSurface
 import com.stillon.app.ui.theme.CancelledRed
+import com.stillon.app.ui.theme.CoralAccent
 import com.stillon.app.ui.theme.OutlineDark
+import com.stillon.app.ui.theme.SageCanvas
 import com.stillon.app.ui.theme.SurfaceDark
 import com.stillon.app.ui.theme.SurfaceElevatedDark
 
@@ -61,28 +68,28 @@ fun DemoScreen(
   var customText by remember { mutableStateOf("") }
 
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
+    containerColor = Color.Transparent,
     topBar = {
       TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = SurfaceDark),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
           IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = BurgundyInk)
           }
         },
         title = {
           Column {
-            Text("Demo Mode (Pipeline Injector)", fontWeight = FontWeight.Bold)
+            Text("Demo Mode (Pipeline Injector)", fontWeight = FontWeight.ExtraBold, color = BurgundyInk)
             Text(
               "Runs real EventExtractor + CommitmentPipeline + Room",
               style = MaterialTheme.typography.labelSmall,
-              color = AccentMint,
+              color = BurgundyInk.copy(alpha = 0.78f),
             )
           }
         },
         actions = {
           IconButton(onClick = { viewModel.clearDemoData() }) {
-            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear Demo Data", tint = CancelledRed)
+            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear Demo Data", tint = CoralAccent)
           }
         },
       )
@@ -170,12 +177,18 @@ fun DemoScreen(
 
       item {
         Card(
-          colors = CardDefaults.cardColors(containerColor = SurfaceElevatedDark),
-          border = BorderStroke(1.dp, OutlineDark),
+          modifier = Modifier.fillMaxWidth().stillOnNeoShadow(),
+          colors = CardDefaults.cardColors(containerColor = ButterSurface),
+          border = BorderStroke(1.5.dp, BurgundyInk),
           shape = RoundedCornerShape(16.dp),
         ) {
           Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Custom Message Injector", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+              "Custom Message Injector",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.ExtraBold,
+              color = BurgundyInk,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               OutlinedTextField(
                 value = chatTitle,
@@ -210,9 +223,10 @@ fun DemoScreen(
                   customText = ""
                 }
               },
+              colors = ButtonDefaults.buttonColors(containerColor = BurgundyInk, contentColor = ButterSurface),
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Text("Inject Through Pipeline")
+              Text("Inject Through Pipeline", fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -229,20 +243,22 @@ fun DemoScreen(
         }
         items(demoLog) { entry ->
           Surface(
-            color = SurfaceElevatedDark,
-            border = BorderStroke(1.dp, OutlineDark),
+            color = ButterSurface,
+            border = BorderStroke(1.5.dp, BurgundyInk),
             shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().stillOnNeoShadow(12.dp, 2.dp),
           ) {
             Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(
                 entry.outcomeLabel,
                 style = MaterialTheme.typography.labelMedium,
-                color = AccentMint,
-                fontWeight = FontWeight.Bold,
+                color = BurgundyInk,
+                fontWeight = FontWeight.ExtraBold,
               )
               Text(
                 "[${entry.chatTitle}] ${entry.messageText}",
                 style = MaterialTheme.typography.bodySmall,
+                color = BurgundyInk.copy(alpha = 0.85f),
               )
             }
           }
@@ -256,22 +272,23 @@ fun DemoScreen(
 private fun ScenarioButton(title: String, subtitle: String, onClick: () -> Unit) {
   OutlinedButton(
     onClick = onClick,
-    border = BorderStroke(1.dp, OutlineDark),
+    colors = ButtonDefaults.outlinedButtonColors(containerColor = ButterSurface, contentColor = BurgundyInk),
+    border = BorderStroke(1.5.dp, BurgundyInk),
     shape = RoundedCornerShape(14.dp),
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().stillOnNeoShadow(14.dp, 3.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = AccentMint)
+      Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = CoralAccent)
       Spacer(Modifier.width(10.dp))
       Column(modifier = Modifier.weight(1f)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = BurgundyInk)
         Text(
           subtitle,
           style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = BurgundyInk.copy(alpha = 0.78f),
         )
       }
     }
