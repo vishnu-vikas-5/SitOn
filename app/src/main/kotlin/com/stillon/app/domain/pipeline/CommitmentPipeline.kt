@@ -89,8 +89,8 @@ class CommitmentPipeline(
     val title = extraction.title?.takeIf { it.isNotBlank() } ?: "Upcoming Plan"
     val top = candidates.firstOrNull()
 
-    // Check if an existing commitment in this same chat matches the title strongly.
-    if (top != null && top.score >= 0.70f) {
+    // Check if an existing commitment in this same chat is genuinely the same plan (avoid blocking "Math Exam" under "Exam").
+    if (top != null && isSamePlanTitle(title, top.commitment.normalizedTitle)) {
       val existing = top.commitment
       val sameDate = extraction.dateIso == null || extraction.dateIso == existing.dateIso
       val sameTime = extraction.time24 == null || extraction.time24 == existing.time24
@@ -879,11 +879,30 @@ class CommitmentPipeline(
     }
   }
 
+  private fun isSamePlanTitle(newTitle: String, existingNormalized: String): Boolean {
+    val normNew = normalizeTitle(newTitle)
+    if (normNew.isBlank() || existingNormalized.isBlank()) return false
+    if (normNew == existingNormalized) return true
+    val tokensA = tokenize(normNew)
+    val tokensB = tokenize(existingNormalized)
+    val numsA = tokensA.filter { it.all(Char::isDigit) }.toSet()
+    val numsB = tokensB.filter { it.all(Char::isDigit) }.toSet()
+    if (numsA.isNotEmpty() && numsB.isNotEmpty() && numsA != numsB) return false
+    if (tokensA.isEmpty() || tokensB.isEmpty()) return false
+    val jaccard = tokensA.intersect(tokensB).size.toFloat() / tokensA.union(tokensB).size.toFloat()
+    return jaccard >= 0.70f
+  }
+
   private fun titleSimilarity(a: String, b: String): Float {
     if (a == b) return 1.0f
-    if (a.contains(b) || b.contains(a)) return 0.85f
     val tokensA = tokenize(a)
     val tokensB = tokenize(b)
+    val numsA = tokensA.filter { it.all(Char::isDigit) }.toSet()
+    val numsB = tokensB.filter { it.all(Char::isDigit) }.toSet()
+    if (numsA.isNotEmpty() && numsB.isNotEmpty() && numsA != numsB) {
+      return 0.20f
+    }
+    if (a.contains(b) || b.contains(a)) return 0.80f
     if (tokensA.isEmpty() || tokensB.isEmpty()) return 0f
     val intersection = tokensA.intersect(tokensB).size.toFloat()
     val union = tokensA.union(tokensB).size.toFloat()
@@ -894,7 +913,7 @@ class CommitmentPipeline(
     text
       .split(Regex("\\s+"))
       .map { it.trim() }
-      .filter { it.length >= 2 && it !in STOP_WORDS }
+      .filter { (it.length >= 2 || it.all(Char::isDigit)) && it !in STOP_WORDS }
       .toSet()
 
   companion object {

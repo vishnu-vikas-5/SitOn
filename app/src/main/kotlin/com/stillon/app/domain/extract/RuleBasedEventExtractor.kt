@@ -81,7 +81,7 @@ class RuleBasedEventExtractor(
       return ExtractionResult(
         isPlanRelated = true,
         action = ExtractionAction.NEW,
-        title = extractTitle(raw, existingTitles),
+        title = extractTitle(raw, existingTitles, allowExistingOverride = false),
         dateIso = extractedDate,
         time24 = extractedTime,
         venue = extractedVenue,
@@ -91,7 +91,7 @@ class RuleBasedEventExtractor(
       )
     }
 
-    val title = extractTitle(raw, existingTitles)
+    val title = extractTitle(raw, existingTitles, allowExistingOverride = action != ExtractionAction.NEW)
     val isPastDate =
       extractedDate != null &&
         runCatching { LocalDate.parse(extractedDate).isBefore(baseDate) }.getOrDefault(false)
@@ -331,21 +331,28 @@ class RuleBasedEventExtractor(
     return trimmed
   }
 
-  private fun extractTitle(raw: String, existingTitles: List<String>): String? {
+  private fun extractTitle(
+    raw: String,
+    existingTitles: List<String>,
+    allowExistingOverride: Boolean = true,
+  ): String? {
     val lower = raw.lowercase(Locale.ROOT)
-    // If an existing title appears cleanly inside the message, prefer its canonical casing
-    existingTitles
-      .sortedByDescending { it.length }
-      .firstOrNull { candidate ->
-        val c = candidate.trim().lowercase(Locale.ROOT)
-        c.length >= 3 && Regex("\\b${Regex.escape(c)}\\b").containsMatchIn(lower)
-      }
-      ?.let { return it }
+    // For updates/cancellations, prefer an existing canonical title mentioned inside noisy phrasing
+    if (allowExistingOverride) {
+      existingTitles
+        .sortedByDescending { it.length }
+        .firstOrNull { candidate ->
+          val c = candidate.trim().lowercase(Locale.ROOT)
+          c.length >= 3 && Regex("\\b${Regex.escape(c)}\\b").containsMatchIn(lower)
+        }
+        ?.let { return it }
+    }
 
     // Strip leading polite filler or mentions
     var working =
       raw
         .replace(Regex("^\\s*(hey|hi|hello|guys|team|all|fyi|update|note|reminder)[:!,\\s-]+", RegexOption.IGNORE_CASE), "")
+        .replace(LEADING_TEMPORAL_PREFIX, "")
         .trim()
 
     // Cut at change/cancel/schedule preposition markers
@@ -358,6 +365,7 @@ class RuleBasedEventExtractor(
     // Remove Tamil suffixes attached before shift/cancel if left at the end
     working =
       working
+        .replace(LEADING_TEMPORAL_PREFIX, "")
         .replace(
           Regex(
             "\\b(today|tomorrow|tmrw|naalaiku|nalaiku|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\\b.*$",
@@ -375,7 +383,8 @@ class RuleBasedEventExtractor(
 
     // Fallback: locate strongest event keyword with optional preceding modifier
     EVENT_SUBJECT_PATTERN.find(raw)?.let { match ->
-      return toReadableTitle(match.value.trim())
+      val cleaned = match.value.trim().replace(LEADING_TEMPORAL_PREFIX, "").trim()
+      if (cleaned.length >= 2) return toReadableTitle(cleaned)
     }
 
     return null
@@ -495,6 +504,12 @@ class RuleBasedEventExtractor(
       )
 
     private val GENERIC_PRONOUNS = setOf("it", "this", "that", "same", "update", "plan")
+
+    private val LEADING_TEMPORAL_PREFIX =
+      Regex(
+        "^\\s*(?:next\\s+)?(?:today|tonight|tomorrow|tmrw|tmw|naalaiku|nalaiku|innaiku|inniku|iniku|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thurs|fri|sat|sun)(?:'s)?\\s+",
+        RegexOption.IGNORE_CASE,
+      )
 
     private val CANCEL_PATTERNS =
       listOf(

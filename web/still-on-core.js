@@ -266,23 +266,29 @@
       .join(" ");
   }
 
-  function extractTitle(raw, existingTitles) {
+  function extractTitle(raw, existingTitles, allowExistingOverride = true) {
     const lower = raw.toLowerCase();
-    const sorted = [...existingTitles].sort((a, b) => b.length - a.length);
-    for (const candidate of sorted) {
-      const c = candidate.trim().toLowerCase();
-      if (c.length >= 3 && new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(lower)) {
-        return candidate;
+    if (allowExistingOverride) {
+      const sorted = [...existingTitles].sort((a, b) => b.length - a.length);
+      for (const candidate of sorted) {
+        const c = candidate.trim().toLowerCase();
+        if (c.length >= 3 && new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(lower)) {
+          return candidate;
+        }
       }
     }
+    const LEADING_TEMPORAL =
+      /^\s*(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmw|naalaiku|nalaiku|innaiku|inniku|iniku|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thurs|fri|sat|sun)(?:'s)?\s+/i;
     let working = raw
       .replace(/^\s*(hey|hi|hello|guys|team|all|fyi|update|note|reminder)[:!,\s-]+/i, "")
+      .replace(LEADING_TEMPORAL, "")
       .trim();
     const cut = working.search(
       /\s+(?:is\s+|are\s+|has been\s+|got\s+)?(?:on|at|in|from|for|back on|scheduled|shifted|postponed|preponed|rescheduled|reinstated|moved|extended|pushed|delayed|updated|changed|cancel+ed|canceled|called off)\b|\s+->\s+/i
     );
     if (cut >= 2) working = working.slice(0, cut);
     working = working
+      .replace(LEADING_TEMPORAL, "")
       .replace(
         /\b(today|tomorrow|tmrw|naalaiku|nalaiku|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\b.*$/i,
         ""
@@ -298,7 +304,8 @@
       /(?:\b[A-Za-z0-9&-]+\s+){0,2}\b(review|meeting|sync|standup|demo|viva|exam|test|quiz|submission|deadline|class|lecture|lab|workshop|seminar|interview|call|session|presentation|practice|rehearsal|match|dinner|lunch|appointment|hackathon|pitch|sprint|retro|panel|briefing|orientation|training)\b/i
     );
     if (kwMatch) {
-      return toReadableTitle(kwMatch[0].trim());
+      const cleaned = kwMatch[0].trim().replace(LEADING_TEMPORAL, "").trim();
+      if (cleaned.length >= 2) return toReadableTitle(cleaned);
     }
     return null;
   }
@@ -366,7 +373,7 @@
       return {
         isPlanRelated: true,
         action: "NEW",
-        title: extractTitle(raw, existingTitles),
+        title: extractTitle(raw, existingTitles, false),
         dateIso,
         time24,
         venue,
@@ -375,7 +382,7 @@
       };
     }
 
-    const title = extractTitle(raw, existingTitles);
+    const title = extractTitle(raw, existingTitles, action !== "NEW");
     const hasMultipleTimes = /\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?\s*(?:or|\/)\s*\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)\b/i.test(
       normalized
     );
@@ -421,17 +428,47 @@
     return (t || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
   }
 
+  function tokenizeTitle(t) {
+    const stop = new Set(["the", "for", "and", "with", "our", "your", "this", "that"]);
+    return new Set(
+      (t || "")
+        .split(/\s+/)
+        .filter((w) => (w.length >= 2 || /^\d+$/.test(w)) && !stop.has(w))
+    );
+  }
+
   function titleSimilarity(a, b) {
     if (!a || !b) return 0;
     if (a === b) return 1;
-    if (a.includes(b) || b.includes(a)) return 0.85;
-    const stop = new Set(["the", "for", "and", "with", "our", "your", "this", "that"]);
-    const tokA = new Set(a.split(/\s+/).filter((w) => w.length >= 2 && !stop.has(w)));
-    const tokB = new Set(b.split(/\s+/).filter((w) => w.length >= 2 && !stop.has(w)));
+    const tokA = tokenizeTitle(a);
+    const tokB = tokenizeTitle(b);
+    const numsA = [...tokA].filter((w) => /^\d+$/.test(w));
+    const numsB = [...tokB].filter((w) => /^\d+$/.test(w));
+    if (numsA.length > 0 && numsB.length > 0 && numsA.join(",") !== numsB.join(",")) {
+      return 0.2;
+    }
+    if (a.includes(b) || b.includes(a)) return 0.8;
     if (tokA.size === 0 || tokB.size === 0) return 0;
     let inter = 0;
     for (const x of tokA) if (tokB.has(x)) inter += 1;
     return inter / (tokA.size + tokB.size - inter);
+  }
+
+  function isSamePlanTitle(newTitle, existingNormalized) {
+    const normNew = normalizeTitle(newTitle);
+    if (!normNew || !existingNormalized) return false;
+    if (normNew === existingNormalized) return true;
+    const tokA = tokenizeTitle(normNew);
+    const tokB = tokenizeTitle(existingNormalized);
+    const numsA = [...tokA].filter((w) => /^\d+$/.test(w));
+    const numsB = [...tokB].filter((w) => /^\d+$/.test(w));
+    if (numsA.length > 0 && numsB.length > 0 && numsA.join(",") !== numsB.join(",")) {
+      return false;
+    }
+    if (tokA.size === 0 || tokB.size === 0) return false;
+    let inter = 0;
+    for (const x of tokA) if (tokB.has(x)) inter += 1;
+    return inter / (tokA.size + tokB.size - inter) >= 0.7;
   }
 
   function formatDateLabel(dateIso) {
@@ -718,7 +755,8 @@
 
     if (extraction.action === "NEW") {
       const top = ranked[0];
-      if (top && top.score >= 0.7) {
+      const newTitle = extraction.title || "Upcoming Plan";
+      if (top && isSamePlanTitle(newTitle, top.commitment.normalizedTitle)) {
         const existing = top.commitment;
         const sameDate = !extraction.dateIso || extraction.dateIso === existing.dateIso;
         const sameTime = !extraction.time24 || extraction.time24 === existing.time24;

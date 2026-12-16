@@ -161,6 +161,29 @@
       try {
         const st = core.createDefaultState();
         const t0 = Date.parse("2026-12-14T09:00:00+05:30");
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "CSE", sender: "CR", text: "AI Exam on Monday 10 AM", timestampMs: t0 });
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "CSE", sender: "CR", text: "DBMS Exam on Wednesday 2 PM", timestampMs: t0 + 60000 });
+        const aiShift = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "CSE", sender: "CR", text: "AI Exam shifted to Friday 11 AM", timestampMs: t0 + 120000 });
+        assertEq("ai_shift", "UPDATED", aiShift.kind);
+        assertEq("ai_date", "2026-12-18", st.commitments[0].dateIso);
+        assertEq("dbms_untouched", "2026-12-16", st.commitments[1].dateIso);
+        const genAmb = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "CSE", sender: "CR", text: "Exam rescheduled to Monday", timestampMs: t0 + 180000 });
+        assertEq("generic_exam_review", "REVIEW", genAmb.kind);
+        core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Sem 5", sender: "CR", text: "CAT 1 on Monday 9 AM", timestampMs: t0 + 240000 });
+        const cat2 = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Sem 5", sender: "CR", text: "CAT 2 on Tuesday 9 AM", timestampMs: t0 + 300000 });
+        assertEq("cat2_created", "CREATED", cat2.kind);
+        const cat2Shift = core.processIncomingMessageOnState(st, { appPackage: "com.whatsapp", chatTitle: "Sem 5", sender: "CR", text: "CAT 2 shifted to Thursday", timestampMs: t0 + 360000 });
+        assertEq("cat2_shifted", "UPDATED", cat2Shift.kind);
+        assertEq("cat1_untouched", "2026-12-14", st.commitments[2].dateIso);
+        assertEq("cat2_new_date", "2026-12-17", st.commitments[3].dateIso);
+        record("pipeline:multi_exam_and_numbered_isolation", true, "Distinct & numbered exams isolate cleanly; ambiguous routes to review");
+      } catch (err) {
+        record("pipeline:multi_exam_and_numbered_isolation", false, err.message);
+      }
+
+      try {
+        const st = core.createDefaultState();
+        const t0 = Date.parse("2026-12-14T09:00:00+05:30");
         const id = core.createManualCommitmentOnState(st, {
           title: "Architecture Signoff",
           dateIso: "2026-12-16",

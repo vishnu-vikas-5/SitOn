@@ -549,6 +549,55 @@ class EventExtractorAndPipelineTest {
     assertEquals("Review on Friday 10 AM", batch.messages[0].text)
     assertEquals("Review shifted to Monday", batch.messages[1].text)
   }
+
+  @Test
+  fun pipeline_distinctAndNumberedExamsIsolateCleanlyAndAmbiguousGoesToReview() = runTest {
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+
+    // 1. Named exams: AI Exam + DBMS Exam
+    val aiCreated = pipeline.processIncomingMessage(msg("AI Exam on Monday 10 AM", chat = "CSE"))
+    val dbmsCreated = pipeline.processIncomingMessage(msg("DBMS Exam on Wednesday 2 PM", chat = "CSE", timestampMs = baseMondayMs + 60_000L))
+    assertTrue(aiCreated is PipelineOutcome.CreatedCommitment)
+    assertTrue(dbmsCreated is PipelineOutcome.CreatedCommitment)
+
+    // Rescheduling one specific exam updates only that exam
+    val aiShift = pipeline.processIncomingMessage(msg("AI Exam shifted to Friday 11 AM", chat = "CSE", timestampMs = baseMondayMs + 120_000L))
+    assertTrue(aiShift is PipelineOutcome.UpdatedCommitment)
+    val aiId = (aiCreated as PipelineOutcome.CreatedCommitment).commitmentId
+    val dbmsId = (dbmsCreated as PipelineOutcome.CreatedCommitment).commitmentId
+    assertEquals("2026-12-18", repo.getCommitmentById(aiId)?.dateIso)
+    assertEquals("11:00", repo.getCommitmentById(aiId)?.time24)
+    assertEquals("2026-12-16", repo.getCommitmentById(dbmsId)?.dateIso)
+
+    // Generic "Exam rescheduled" when two exams exist must go to Needs Review
+    val ambiguous = pipeline.processIncomingMessage(msg("Exam rescheduled to Monday", chat = "CSE", timestampMs = baseMondayMs + 180_000L))
+    assertTrue(ambiguous is PipelineOutcome.QueuedForReview)
+    assertEquals("2026-12-18", repo.getCommitmentById(aiId)?.dateIso)
+    assertEquals("2026-12-16", repo.getCommitmentById(dbmsId)?.dateIso)
+
+    // 2. Numbered exams (CAT 1 vs CAT 2) stay separate and update independently
+    val cat1 = pipeline.processIncomingMessage(msg("CAT 1 on Monday 9 AM", chat = "Sem 5", timestampMs = baseMondayMs + 240_000L))
+    val cat2 = pipeline.processIncomingMessage(msg("CAT 2 on Tuesday 9 AM", chat = "Sem 5", timestampMs = baseMondayMs + 300_000L))
+    assertTrue(cat1 is PipelineOutcome.CreatedCommitment)
+    assertTrue(cat2 is PipelineOutcome.CreatedCommitment)
+    val cat2Shift = pipeline.processIncomingMessage(msg("CAT 2 shifted to Thursday", chat = "Sem 5", timestampMs = baseMondayMs + 360_000L))
+    assertTrue(cat2Shift is PipelineOutcome.UpdatedCommitment)
+    assertEquals("2026-12-14", repo.getCommitmentById((cat1 as PipelineOutcome.CreatedCommitment).commitmentId)?.dateIso)
+    assertEquals("2026-12-17", repo.getCommitmentById((cat2 as PipelineOutcome.CreatedCommitment).commitmentId)?.dateIso)
+  }
+
+  @Test
+  fun pipeline_genericExamDoesNotBlockMoreSpecificExam() = runTest {
+    val repo = FakeStillOnRepository()
+    val pipeline = CommitmentPipeline(repo, extractor)
+
+    val generic = pipeline.processIncomingMessage(msg("Exam on Monday 10 AM", chat = "Batch A"))
+    val specific = pipeline.processIncomingMessage(msg("Math Exam on Wednesday 2 PM", chat = "Batch A", timestampMs = baseMondayMs + 60_000L))
+    assertTrue(generic is PipelineOutcome.CreatedCommitment)
+    assertTrue(specific is PipelineOutcome.CreatedCommitment)
+    assertEquals(2, repo.currentCommitments().size)
+  }
 }
 
 private class FakeStillOnRepository : StillOnRepository {
